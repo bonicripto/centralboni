@@ -118,8 +118,7 @@ async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey>
   );
 }
 
-async function encryptAccounts(key: CryptoKey, accounts: Account[]): Promise<VaultFile> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+async function encryptAccounts(key: CryptoKey, accounts: Account[], salt: Uint8Array): Promise<VaultFile> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = new TextEncoder().encode(JSON.stringify(accounts));
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
@@ -162,6 +161,9 @@ function loadLegacyAccounts(): Account[] {
 export default function App() {
   const [phase, setPhase] = useState<Phase>("loading");
   const keyRef = useRef<CryptoKey | null>(null);
+  // Salt FIXO do cofre: o mesmo usado para derivar a chave. Ele nunca muda
+  // depois da criação — trocar o salt a cada salvamento quebraria o desbloqueio.
+  const saltRef = useRef<Uint8Array | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [masterPass, setMasterPass] = useState("");
   const [masterConfirm, setMasterConfirm] = useState("");
@@ -197,11 +199,15 @@ export default function App() {
   }, []);
 
   // Salva criptografado sempre que as contas mudam com o cofre aberto.
+  // Usa SEMPRE o salt fixo do cofre (saltRef): se o salt mudasse a cada
+  // salvamento, a chave derivada no próximo desbloqueio seria outra e o
+  // cofre nunca mais abriria.
   useEffect(() => {
-    if (phase !== "open" || !keyRef.current) return;
+    if (phase !== "open" || !keyRef.current || !saltRef.current) return;
     const key = keyRef.current;
+    const salt = saltRef.current;
     const list = accounts;
-    encryptAccounts(key, list)
+    encryptAccounts(key, list, salt)
       .then((vault) => {
         try {
           localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
@@ -213,6 +219,22 @@ export default function App() {
         // falha ao criptografar; os dados em tela continuam, sem salvar
       });
   }, [accounts, phase]);
+
+  // Bloqueia sozinho após 5 minutos sem uso (clique, tecla ou toque).
+  useEffect(() => {
+    if (phase !== "open") return;
+    let timer = window.setTimeout(() => lock(), 5 * 60 * 1000);
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => lock(), 5 * 60 * 1000);
+    };
+    const events = ["mousedown", "keydown", "touchstart"];
+    events.forEach((ev) => window.addEventListener(ev, reset));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, reset));
+    };
+  }, [phase]);
 
   async function handleSetup(e: FormEvent) {
     e.preventDefault();
@@ -234,11 +256,7 @@ export default function App() {
       const migrated = loadLegacyAccounts();
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const key = await deriveKey(masterPass, salt);
-      // Criptografa com a chave derivada do sal novo (o sal vai junto no arquivo).
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const data = new TextEncoder().encode(JSON.stringify(migrated));
-      const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
-      const vault: VaultFile = { salt: bufToB64(salt), iv: bufToB64(iv), ct: bufToB64(ct) };
+      const vault = await encryptAccounts(key, migrated, salt);
       localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
       try {
         localStorage.removeItem(LEGACY_KEY);
@@ -246,6 +264,7 @@ export default function App() {
         // segue: o cofre já está salvo
       }
       keyRef.current = key;
+      saltRef.current = salt;
       setAccounts(migrated);
       setMasterPass("");
       setMasterConfirm("");
@@ -274,6 +293,7 @@ export default function App() {
       const key = await deriveKey(masterPass, b64ToBuf(vault.salt));
       const list = await decryptAccounts(key, vault);
       keyRef.current = key;
+      saltRef.current = b64ToBuf(vault.salt);
       setAccounts(list);
       setMasterPass("");
       setPhase("open");
@@ -286,6 +306,7 @@ export default function App() {
 
   function lock() {
     keyRef.current = null;
+    saltRef.current = null;
     setAccounts([]);
     setForm(emptyForm);
     setShowForm(false);
@@ -295,6 +316,88 @@ export default function App() {
     setMasterPass("");
     setLockError("");
     setPhase("locked");
+  }
+
+  /* ---------- backup do cofre (o arquivo é o cofre criptografado) ---------- */
+
+  const [importCandidate, setImportCandidate] = useState<VaultFile | null>(null);
+  const [importError, setImportError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function exportBackup() {
+    try {
+      const raw = localStorage.getItem(VAULT_KEY);
+      if (!raw) return;
+      const blob = new Blob([raw], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "minhas-contas-backup.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // sem acesso ao download; segue sem exportar
+    }
+  }
+
+  function parseVaultFile(text: string): VaultFile | null {
+    try {
+      const parsed = JSON.parse(text) as VaultFile;
+      if (
+        typeof parsed.salt === "string" &&
+        typeof parsed.iv === "string" &&
+        typeof parsed.ct === "string"
+      ) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function handleImportFile(file: File | undefined) {
+    setImportError("");
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const vault = parseVaultFile(String(reader.result || ""));
+      if (!vault) {
+        setImportError("Esse arquivo não é um backup válido do Minhas Contas.");
+        return;
+      }
+      setImportCandidate(vault);
+    };
+    reader.onerror = () => {
+      setImportError("Não foi possível ler esse arquivo.");
+    };
+    reader.readAsText(file);
+  }
+
+  function confirmImport() {
+    if (!importCandidate) return;
+    try {
+      localStorage.setItem(VAULT_KEY, JSON.stringify(importCandidate));
+    } catch {
+      setImportError("Não foi possível salvar o backup neste navegador.");
+      return;
+    }
+    try {
+      localStorage.removeItem(LEGACY_KEY);
+    } catch {
+      // segue: o cofre importado já está salvo
+    }
+    setImportCandidate(null);
+    setImportError("");
+    lock();
+  }
+
+  function cancelImport() {
+    setImportCandidate(null);
+    setImportError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   const categories = useMemo(() => {
@@ -489,6 +592,49 @@ export default function App() {
               {busy ? "Criando cofre..." : "Criar cofre protegido"}
             </button>
           </form>
+          <div className="mt-4 border-t border-slate-200 pt-4 text-center">
+            <p className="text-xs text-slate-500">Já tem um backup do cofre?</p>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current && fileInputRef.current.click()}
+              className="mt-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+            >
+              Importar backup
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => handleImportFile(e.target.files ? e.target.files[0] : undefined)}
+            />
+            {importError && <p className="mt-2 text-sm font-semibold text-red-600">{importError}</p>}
+          </div>
+          {importCandidate && (
+            <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">
+              <p className="font-semibold">Importar este backup?</p>
+              <p className="mt-1 text-slate-600">
+                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da
+                senha mestra dele.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={confirmImport}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Sim, importar
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelImport}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
           <p className="mt-4 text-center text-xs text-slate-500">
             Os dados ficam criptografados neste navegador e nunca saem dele. Nenhum dado seu vai
             para servidor nenhum.
@@ -952,9 +1098,67 @@ export default function App() {
           </div>
         )}
 
+        <div className="mt-6 rounded-2xl bg-white p-5 shadow">
+          <h2 className="text-base font-bold">Backup do cofre</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            O backup é o cofre criptografado — só abre com a senha mestra. Guarde o arquivo em
+            um lugar seguro para não perder suas contas se trocar de aparelho ou limpar o
+            navegador.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={exportBackup}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Exportar backup
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current && fileInputRef.current.click()}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+            >
+              Importar backup
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => handleImportFile(e.target.files ? e.target.files[0] : undefined)}
+            />
+          </div>
+          {importError && <p className="mt-2 text-sm font-semibold text-red-600">{importError}</p>}
+          {importCandidate && (
+            <div className="mt-3 rounded-xl bg-amber-50 p-4 text-sm">
+              <p className="font-semibold">Importar este backup?</p>
+              <p className="mt-1 text-slate-600">
+                O cofre atual deste navegador será substituído pelo backup. Para abri-lo você
+                vai precisar da senha mestra dele.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={confirmImport}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Sim, importar
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelImport}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <p className="mt-8 text-center text-xs text-slate-500">
           Cofre protegido por senha mestra. Os dados ficam criptografados neste navegador e nunca
-          saem dele.
+          saem dele. O cofre bloqueia sozinho após 5 minutos sem uso.
         </p>
       </main>
     </div>
