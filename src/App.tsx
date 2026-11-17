@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 type Cycle = "monthly" | "yearly";
 
@@ -34,7 +34,16 @@ interface FormState {
   renewal: string;
 }
 
-const STORAGE_KEY = "minhas-contas-v1";
+interface VaultFile {
+  salt: string;
+  iv: string;
+  ct: string;
+}
+
+type Phase = "loading" | "setup" | "locked" | "open";
+
+const VAULT_KEY = "minhas-contas-v1-vault";
+const LEGACY_KEY = "minhas-contas-v1";
 
 const SUGGESTED_CATEGORIES = ["Streaming", "E-mail", "Trabalho", "Finanças", "Assinatura", "Outros"];
 
@@ -57,17 +66,6 @@ function uid(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-function loadAccounts(): Account[] {
-  try {
-    if (typeof window === "undefined") return []; const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Account[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 function brl(value: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
@@ -85,8 +83,92 @@ function formatDate(iso: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+/* ---------- criptografia do cofre (tudo local, nada vai para servidor) ---------- */
+
+function bufToB64(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(s);
+}
+
+function b64ToBuf(b64: string): Uint8Array {
+  const s = atob(b64);
+  const bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return bytes;
+}
+
+async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+async function encryptAccounts(key: CryptoKey, accounts: Account[]): Promise<VaultFile> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(JSON.stringify(accounts));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+  return { salt: bufToB64(salt), iv: bufToB64(iv), ct: bufToB64(ct) };
+}
+
+async function decryptAccounts(key: CryptoKey, vault: VaultFile): Promise<Account[]> {
+  const pt = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: b64ToBuf(vault.iv) },
+    key,
+    b64ToBuf(vault.ct),
+  );
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(pt));
+  return Array.isArray(parsed) ? (parsed as Account[]) : [];
+}
+
+function readVault(): VaultFile | null {
+  try {
+    const raw = localStorage.getItem(VAULT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as VaultFile;
+    if (!parsed.salt || !parsed.iv || !parsed.ct) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function loadLegacyAccounts(): Account[] {
+  try {
+    const raw = localStorage.getItem(LEGACY_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Account[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
+  const [phase, setPhase] = useState<Phase>("loading");
+  const keyRef = useRef<CryptoKey | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [masterPass, setMasterPass] = useState("");
+  const [masterConfirm, setMasterConfirm] = useState("");
+  const [lockError, setLockError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [legacyCount, setLegacyCount] = useState(0);
+
   const [form, setForm] = useState<FormState>(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -99,16 +181,121 @@ export default function App() {
   const [onlySubs, setOnlySubs] = useState(false);
 
   useEffect(() => {
-    document.title = "Minhas Contas"; }, []); useEffect(() => { setAccounts(loadAccounts());
+    document.title = "Minhas Contas";
   }, []);
 
+  // Decide a tela inicial: com cofre pede a senha; sem cofre pede para criar.
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(accounts));
-    } catch {
-      // armazenamento indisponível; segue sem salvar
+    if (typeof window === "undefined") return;
+    const vault = readVault();
+    if (vault) {
+      setPhase("locked");
+    } else {
+      setLegacyCount(loadLegacyAccounts().length);
+      setPhase("setup");
     }
-  }, [accounts]);
+  }, []);
+
+  // Salva criptografado sempre que as contas mudam com o cofre aberto.
+  useEffect(() => {
+    if (phase !== "open" || !keyRef.current) return;
+    const key = keyRef.current;
+    const list = accounts;
+    encryptAccounts(key, list)
+      .then((vault) => {
+        try {
+          localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
+        } catch {
+          // armazenamento indisponível; segue sem salvar
+        }
+      })
+      .catch(() => {
+        // falha ao criptografar; os dados em tela continuam, sem salvar
+      });
+  }, [accounts, phase]);
+
+  async function handleSetup(e: FormEvent) {
+    e.preventDefault();
+    setLockError("");
+    if (masterPass.length < 8) {
+      setLockError("A senha mestra precisa ter pelo menos 8 caracteres.");
+      return;
+    }
+    if (masterPass !== masterConfirm) {
+      setLockError("As senhas não coincidem. Digite a mesma senha nos dois campos.");
+      return;
+    }
+    if (!window.crypto || !window.crypto.subtle) {
+      setLockError("Este navegador não suporta criptografia. Abra o site em outro navegador.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const migrated = loadLegacyAccounts();
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await deriveKey(masterPass, salt);
+      // Criptografa com a chave derivada do sal novo (o sal vai junto no arquivo).
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const data = new TextEncoder().encode(JSON.stringify(migrated));
+      const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+      const vault: VaultFile = { salt: bufToB64(salt), iv: bufToB64(iv), ct: bufToB64(ct) };
+      localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
+      try {
+        localStorage.removeItem(LEGACY_KEY);
+      } catch {
+        // segue: o cofre já está salvo
+      }
+      keyRef.current = key;
+      setAccounts(migrated);
+      setMasterPass("");
+      setMasterConfirm("");
+      setPhase("open");
+    } catch {
+      setLockError("Não foi possível criar o cofre. Tente novamente.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUnlock(e: FormEvent) {
+    e.preventDefault();
+    setLockError("");
+    const vault = readVault();
+    if (!vault) {
+      setLockError("Cofre não encontrado neste navegador.");
+      return;
+    }
+    if (!window.crypto || !window.crypto.subtle) {
+      setLockError("Este navegador não suporta criptografia. Abra o site em outro navegador.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const key = await deriveKey(masterPass, b64ToBuf(vault.salt));
+      const list = await decryptAccounts(key, vault);
+      keyRef.current = key;
+      setAccounts(list);
+      setMasterPass("");
+      setPhase("open");
+    } catch {
+      setLockError("Senha mestra incorreta. Tente novamente.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function lock() {
+    keyRef.current = null;
+    setAccounts([]);
+    setForm(emptyForm);
+    setShowForm(false);
+    setEditingId(null);
+    setVisiblePasswords({});
+    setConfirmDeleteId(null);
+    setMasterPass("");
+    setLockError("");
+    setPhase("locked");
+  }
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -235,12 +422,139 @@ export default function App() {
     "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900";
   const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500";
 
+  if (phase === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 text-slate-900">
+        <p className="text-sm text-slate-500">Carregando...</p>
+      </div>
+    );
+  }
+
+  if (phase === "setup") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
+        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
+          <h1 className="text-2xl font-bold">Minhas Contas</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela,
+            ninguém abre o cofre — nem quem pegar seu celular ou computador.
+          </p>
+          <p className="mt-2 text-sm font-semibold text-red-600">
+            Atenção: se você esquecer a senha mestra, não há como recuperar. Não existe
+            “esqueci minha senha” aqui. Guarde-a bem.
+          </p>
+          {legacyCount > 0 && (
+            <p className="mt-2 text-sm text-slate-600">
+              {legacyCount} {legacyCount === 1 ? "conta" : "contas"} sem proteção
+              {legacyCount === 1 ? " encontrada" : " encontradas"} neste navegador —{" "}
+              {legacyCount === 1 ? "ela será" : "elas serão"} criptografadas com a nova senha
+              mestra.
+            </p>
+          )}
+          <form onSubmit={handleSetup} className="mt-5 space-y-4">
+            <div>
+              <label className={labelCls} htmlFor="master-new">
+                Senha mestra (mínimo 8 caracteres)
+              </label>
+              <input
+                id="master-new"
+                className={inputCls}
+                type="password"
+                value={masterPass}
+                onChange={(e) => setMasterPass(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="master-confirm">
+                Confirme a senha mestra
+              </label>
+              <input
+                id="master-confirm"
+                className={inputCls}
+                type="password"
+                value={masterConfirm}
+                onChange={(e) => setMasterConfirm(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            {lockError && <p className="text-sm font-semibold text-red-600">{lockError}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {busy ? "Criando cofre..." : "Criar cofre protegido"}
+            </button>
+          </form>
+          <p className="mt-4 text-center text-xs text-slate-500">
+            Os dados ficam criptografados neste navegador e nunca saem dele. Nenhum dado seu vai
+            para servidor nenhum.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "locked") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
+        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
+          <h1 className="text-2xl font-bold">Minhas Contas</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Cofre trancado. Digite sua senha mestra para abrir suas contas.
+          </p>
+          <form onSubmit={handleUnlock} className="mt-5 space-y-4">
+            <div>
+              <label className={labelCls} htmlFor="master-unlock">
+                Senha mestra
+              </label>
+              <input
+                id="master-unlock"
+                className={inputCls}
+                type="password"
+                value={masterPass}
+                onChange={(e) => setMasterPass(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </div>
+            {lockError && <p className="text-sm font-semibold text-red-600">{lockError}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {busy ? "Abrindo..." : "Abrir cofre"}
+            </button>
+          </form>
+          <p className="mt-4 text-center text-xs text-slate-500">
+            Sem a senha mestra ninguém abre — nem quem estiver com seu aparelho na mão.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
       <header className="bg-slate-900 text-white">
         <div className="mx-auto max-w-5xl px-4 py-8">
-          <h1 className="text-3xl font-bold">Minhas Contas</h1>
-          <p className="mt-1 text-slate-300">Seus logins e assinaturas em um só lugar.</p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h1 className="text-3xl font-bold">Minhas Contas</h1>
+              <p className="mt-1 text-slate-300">Seus logins e assinaturas em um só lugar.</p>
+            </div>
+            <button
+              type="button"
+              onClick={lock}
+              className="shrink-0 rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
+            >
+              🔒 Bloquear
+            </button>
+          </div>
           <div className="mt-6 grid grid-cols-3 gap-3">
             <div className="rounded-xl bg-slate-800 p-4">
               <p className="text-xs uppercase tracking-wide text-slate-400">Contas</p>
@@ -639,7 +953,8 @@ export default function App() {
         )}
 
         <p className="mt-8 text-center text-xs text-slate-500">
-          Os dados ficam salvos neste navegador.
+          Cofre protegido por senha mestra. Os dados ficam criptografados neste navegador e nunca
+          saem dele.
         </p>
       </main>
     </div>
