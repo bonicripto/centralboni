@@ -59,7 +59,7 @@ function uid(): string {
 
 function loadAccounts(): Account[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    if (typeof window === "undefined") return []; const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as Account[]) : [];
@@ -86,7 +86,7 @@ function formatDate(iso: string): string {
 }
 
 export default function App() {
-  const [accounts, setAccounts] = useState<Account[]>(() => loadAccounts());
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -99,7 +99,7 @@ export default function App() {
   const [onlySubs, setOnlySubs] = useState(false);
 
   useEffect(() => {
-    document.title = "Minhas Contas";
+    document.title = "Minhas Contas"; }, []); useEffect(() => { setAccounts(loadAccounts());
   }, []);
 
   useEffect(() => {
