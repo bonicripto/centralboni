@@ -771,23 +771,26 @@ export default function App() {
   }
 
   const inputCls =
-    "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900";
-  const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500";
+    "w-full rounded-xl border border-input bg-background px-4 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground";
+  const labelCls = "mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground";
 
   if (phase === "loading") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 text-slate-900">
-        <p className="text-sm text-slate-500">Carregando...</p>
+      <div className="flex min-h-screen items-center justify-center bg-background font-sans text-foreground">
+        <div className="flex items-center gap-3">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent"></div>
+          <p className="text-sm font-medium text-muted-foreground">Sincronizando dados...</p>
+        </div>
       </div>
     );
   }
 
   if (phase === "setup") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
+      <div className="flex min-h-screen items-center justify-center bg-muted px-4 text-foreground">
+        <div className="w-full max-w-md rounded-2xl bg-card p-6 shadow">
           <h1 className="text-2xl font-bold">Minhas Contas</h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <p className="mt-2 text-sm text-muted-foreground">
             Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela, ninguém abre o cofre —
             nem quem pegar seu celular ou computador.
           </p>
@@ -796,7 +799,7 @@ export default function App() {
             Guarde-a bem.
           </p>
           {legacyCount > 0 && (
-            <p className="mt-2 text-sm text-slate-600">
+            <p className="mt-2 text-sm text-muted-foreground">
               {legacyCount} {legacyCount === 1 ? "conta" : "contas"} sem proteção
               {legacyCount === 1 ? " encontrada" : " encontradas"} neste navegador —{" "}
               {legacyCount === 1 ? "ela será" : "elas serão"} criptografadas com a nova senha mestra.
@@ -835,13 +838,13 @@ export default function App() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? "Criando cofre..." : "Criar cofre protegido"}
             </button>
           </form>
           <div className="mt-4 border-t border-slate-200 pt-4 text-center">
-            <p className="text-xs text-slate-500">Já tem um cofre com uma senha mestra?</p>
+            <p className="text-xs text-muted-foreground">Já tem um cofre com uma senha mestra?</p>
             <form onSubmit={(e) => void handleUnlock(e, existingPass)} className="mt-2 space-y-2">
               <input
                 className={inputCls}
@@ -855,7 +858,7 @@ export default function App() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                className="w-full rounded-lg border border-input px-4 py-2 text-sm font-semibold disabled:opacity-50"
               >
                 {busy ? "Abrindo cofre..." : "Abrir meu cofre"}
               </button>
@@ -863,11 +866,11 @@ export default function App() {
             {lockError && <p className="mt-2 text-sm font-semibold text-red-600">{lockError}</p>}
           </div>
           <div className="mt-4 border-t border-slate-200 pt-4 text-center">
-            <p className="text-xs text-slate-500">Já tem um backup do cofre?</p>
+            <p className="text-xs text-muted-foreground">Já tem um backup do cofre?</p>
             <button
               type="button"
               onClick={() => fileInputRef.current && fileInputRef.current.click()}
-              className="mt-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+              className="mt-2 rounded-lg border border-input px-4 py-2 text-sm font-semibold"
             >
               Importar backup
             </button>
@@ -883,28 +886,28 @@ export default function App() {
           {importCandidate && (
             <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">
               <p className="font-semibold">Importar este backup?</p>
-              <p className="mt-1 text-slate-600">
+              <p className="mt-1 text-muted-foreground">
                 O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
                   type="button"
                   onClick={confirmImport}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"
                 >
                   Sim, importar
                 </button>
                 <button
                   type="button"
                   onClick={cancelImport}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+                  className="rounded-lg border border-input px-4 py-2 text-sm font-semibold"
                 >
                   Cancelar
                 </button>
               </div>
             </div>
           )}
-          <p className="mt-4 text-center text-xs text-slate-500">
+          <p className="mt-4 text-center text-xs text-muted-foreground">
             O cofre criptografado é guardado na nuvem e identificado pela sua senha mestra: qualquer navegador com a
             mesma senha vê as mesmas contas. O servidor nunca vê sua senha nem suas contas.
           </p>
@@ -915,10 +918,10 @@ export default function App() {
 
   if (phase === "locked") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
+      <div className="flex min-h-screen items-center justify-center bg-muted px-4 text-foreground">
+        <div className="w-full max-w-md rounded-2xl bg-card p-6 shadow">
           <h1 className="text-2xl font-bold">Minhas Contas</h1>
-          <p className="mt-2 text-sm text-slate-600">Cofre trancado. Digite sua senha mestra para abrir suas contas.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Cofre trancado. Digite sua senha mestra para abrir suas contas.</p>
           <form onSubmit={handleUnlock} className="mt-5 space-y-4">
             <div>
               <label className={labelCls} htmlFor="master-unlock">
@@ -938,20 +941,20 @@ export default function App() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? "Abrindo..." : "Abrir cofre"}
             </button>
           </form>
-          <p className="mt-4 text-center text-xs text-slate-500">
+          <p className="mt-4 text-center text-xs text-muted-foreground">
             Sem a senha mestra ninguém abre — nem quem estiver com seu aparelho na mão.
           </p>
           <div className="mt-4 border-t border-slate-200 pt-4 text-center">
-            <p className="text-xs text-slate-500">Tem um backup do cofre?</p>
+            <p className="text-xs text-muted-foreground">Tem um backup do cofre?</p>
             <button
               type="button"
               onClick={() => fileInputRef.current && fileInputRef.current.click()}
-              className="mt-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+              className="mt-2 rounded-lg border border-input px-4 py-2 text-sm font-semibold"
             >
               Importar backup
             </button>
@@ -967,21 +970,21 @@ export default function App() {
           {importCandidate && (
             <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">
               <p className="font-semibold">Importar este backup?</p>
-              <p className="mt-1 text-slate-600">
+              <p className="mt-1 text-muted-foreground">
                 O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
                   type="button"
                   onClick={confirmImport}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"
                 >
                   Sim, importar
                 </button>
                 <button
                   type="button"
                   onClick={cancelImport}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+                  className="rounded-lg border border-input px-4 py-2 text-sm font-semibold"
                 >
                   Cancelar
                 </button>
@@ -994,16 +997,16 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
-      <header className="bg-slate-900 text-white">
+    <div className="min-h-screen bg-background font-sans text-foreground">
+      <header className="border-b border-border bg-card/70 backdrop-blur-xl sticky top-0 z-50">
         <div className="mx-auto max-w-5xl px-4 py-8">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h1 className="text-3xl font-bold">Minhas Contas</h1>
-              <p className="mt-1 text-slate-300">Seus logins e assinaturas em um só lugar.</p>
-              {syncStatus === "syncing" && <p className="mt-1 text-xs text-slate-400">Sincronizando com a nuvem...</p>}
+              <p className="mt-1 text-muted-foreground">Seus logins e assinaturas em um só lugar.</p>
+              {syncStatus === "syncing" && <p className="mt-1 text-xs text-muted-foreground/60">Sincronizando com a nuvem...</p>}
               {syncStatus === "ok" && (
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 text-xs text-muted-foreground/60">
                   Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.
                 </p>
               )}
@@ -1012,7 +1015,7 @@ export default function App() {
                   Sem conexão com a nuvem — salvo só neste navegador por enquanto.
                 </p>
               )}
-              {syncMsg && <p className="mt-1 text-xs text-slate-300">{syncMsg}</p>}
+              {syncMsg && <p className="mt-1 text-xs text-muted-foreground">{syncMsg}</p>}
             </div>
             <div className="flex shrink-0 gap-2">
               {" "}
@@ -1020,7 +1023,7 @@ export default function App() {
                 href="http://tuan89.site"
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-200"
+                className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground shadow-md transition-all hover:opacity-90"
               >
                 {" "}
                 Abrir e-mail{" "}
@@ -1028,42 +1031,42 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void handleSyncNow()}
-                className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-200"
+                className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground shadow-md transition-all hover:opacity-90"
               >
                 Salvar na nuvem
               </button>
               <button
                 type="button"
                 onClick={lock}
-                className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
+                className="rounded-xl border border-input bg-transparent px-4 py-2 text-sm font-bold text-foreground hover:bg-accent transition-all"
               >
                 🔒 Bloquear
               </button>
             </div>
           </div>
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl bg-slate-800 p-4">
-              <p className="text-xs uppercase tracking-wide text-slate-400">Contas</p>
+            <div className="rounded-xl bg-accent/50 border border-border p-4">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground/60">Contas</p>
               <p className="mt-1 text-2xl font-bold">{accounts.length}</p>
             </div>
-            <div className="rounded-xl bg-slate-800 p-4">
-              <p className="text-xs uppercase tracking-wide text-slate-400">Assinaturas</p>
+            <div className="rounded-xl bg-accent/50 border border-border p-4">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground/60">Assinaturas</p>
               <p className="mt-1 text-2xl font-bold">{subCount}</p>{" "}
             </div>{" "}
-            <div className="rounded-xl bg-slate-800 p-4">
+            <div className="rounded-xl bg-accent/50 border border-border p-4">
               {" "}
-              <p className="text-xs uppercase tracking-wide text-slate-400">Vendidas</p>{" "}
+              <p className="text-xs uppercase tracking-wide text-muted-foreground/60">Vendidas</p>{" "}
               <p className="mt-1 text-2xl font-bold">{soldCount}</p>
             </div>
-            <div className="rounded-xl bg-slate-800 p-4">
-              <p className="text-xs uppercase tracking-wide text-slate-400">Custo mensal estimado</p>
+            <div className="rounded-xl bg-accent/50 border border-border p-4">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground/60">Custo mensal estimado</p>
               <p className="mt-1 text-2xl font-bold">{brl(monthlyTotal)}</p>
             </div>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto max-w-5xl px-4 py-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <input
             className={inputCls}
@@ -1084,7 +1087,7 @@ export default function App() {
             type="button"
             onClick={() => setOnlySubs((v) => !v)}
             className={`shrink-0 rounded-lg px-4 py-2 text-sm font-semibold ${
-              onlySubs ? "bg-emerald-600 text-white" : "bg-white text-slate-700 border border-slate-300"
+              onlySubs ? "bg-emerald-600 text-white" : "bg-card text-slate-700 border border-input"
             }`}
           >
             Só assinaturas
@@ -1092,14 +1095,14 @@ export default function App() {
           <button
             type="button"
             onClick={startNew}
-            className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            className="shrink-0 rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:scale-105 active:scale-95"
           >
             + Nova conta
           </button>
         </div>
 
         {showForm && (
-          <form onSubmit={submitForm} className="mt-6 rounded-2xl bg-white p-5 shadow">
+          <form onSubmit={submitForm} className="mt-8 rounded-3xl bg-card p-8 shadow-xl border border-border animate-in fade-in slide-in-from-top-4 duration-300">
             <h2 className="text-lg font-bold">{editingId ? "Editar conta" : "Nova conta"}</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
@@ -1144,7 +1147,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="shrink-0 rounded-lg border border-input bg-card px-3 py-2 text-sm"
                   >
                     {showPassword ? "Ocultar" : "Mostrar"}
                   </button>
@@ -1274,13 +1277,13 @@ export default function App() {
               )}
             </div>
             <div className="mt-5 flex gap-3">
-              <button type="submit" className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white">
+              <button type="submit" className="rounded-xl bg-primary px-8 py-3 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:scale-[1.02] active:scale-[0.98]">
                 {editingId ? "Salvar alterações" : "Adicionar conta"}
               </button>
               <button
                 type="button"
                 onClick={cancelForm}
-                className="rounded-lg border border-slate-300 bg-white px-5 py-2 text-sm font-semibold"
+                className="rounded-xl border border-input bg-transparent px-8 py-3 text-sm font-bold text-foreground hover:bg-accent transition-all"
               >
                 Cancelar
               </button>
@@ -1289,11 +1292,11 @@ export default function App() {
         )}
 
         {filtered.length === 0 ? (
-          <div className="mt-6 rounded-2xl bg-white p-8 text-center shadow">
+          <div className="mt-12 rounded-[2rem] bg-card p-16 text-center border-2 border-border border-dashed">
             <p className="text-lg font-semibold">
               {accounts.length === 0 ? "Nenhuma conta cadastrada ainda." : "Nada encontrado com esses filtros."}
             </p>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-muted-foreground">
               {accounts.length === 0
                 ? "Clique em Nova conta para adicionar a primeira."
                 : "Tente outra busca ou limpe os filtros."}
@@ -1302,25 +1305,25 @@ export default function App() {
         ) : (
           <div className="mt-6 space-y-3">
             {filtered.map((a) => (
-              <article key={a.id} className="rounded-2xl bg-white p-5 shadow">
+              <article key={a.id} className="group rounded-3xl bg-card p-6 shadow-sm border border-border transition-all hover:shadow-md hover:border-primary/20 hover:scale-[1.01]">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="text-lg font-bold">{a.service.trim() || a.login}</h2>
-                    {a.purpose && <p className="text-sm text-slate-500">{a.purpose}</p>}
+                    {a.purpose && <p className="text-sm text-muted-foreground">{a.purpose}</p>}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     {a.category && (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border">
                         {a.category}
                       </span>
                     )}
                     {a.isSubscription && (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                      <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary border border-primary/20">
                         Assinatura{" "}
                       </span>
                     )}{" "}
                     {a.sold && (
-                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
+                      <span className="rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground">
                         {" "}
                         Vendida
                       </span>
@@ -1329,33 +1332,33 @@ export default function App() {
                 </div>
                 <div className="mt-4 space-y-2 text-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Login</span>
+                    <span className="text-muted-foreground">Login</span>
                     <span className="flex items-center gap-2">
                       <span className="break-all font-medium">{a.login}</span>
                       <button
                         type="button"
                         onClick={() => copyText(`login-${a.id}`, a.login)}
-                        className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+                        className="rounded-lg border border-input bg-muted/50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:bg-accent transition-all"
                       >
                         {copiedKey === `login-${a.id}` ? "Copiado!" : "Copiar"}
                       </button>
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Senha</span>
+                    <span className="text-muted-foreground">Senha</span>
                     <span className="flex items-center gap-2">
                       <span className="font-medium">{visiblePasswords[a.id] ? a.password : "••••••••"}</span>
                       <button
                         type="button"
                         onClick={() => toggleVisible(a.id)}
-                        className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+                        className="rounded-lg border border-input bg-muted/50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:bg-accent transition-all"
                       >
                         {visiblePasswords[a.id] ? "Ocultar" : "Mostrar"}
                       </button>
                       <button
                         type="button"
                         onClick={() => copyText(`pass-${a.id}`, a.password)}
-                        className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+                        className="rounded-lg border border-input bg-muted/50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:bg-accent transition-all"
                       >
                         {copiedKey === `pass-${a.id}` ? "Copiado!" : "Copiar"}
                       </button>
@@ -1363,12 +1366,12 @@ export default function App() {
                   </div>
                   {a.url && (
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">Acesso</span>
+                      <span className="text-muted-foreground">Acesso</span>
                       <a
                         href={withProtocol(a.url)}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded bg-slate-900 px-3 py-1 text-xs font-semibold text-white"
+                        className="rounded bg-primary px-3 py-1 text-xs font-semibold text-white"
                       >
                         Acessar
                       </a>
@@ -1377,32 +1380,32 @@ export default function App() {
                   {a.sold && (
                     <div className="flex items-center justify-between gap-2">
                       {" "}
-                      <span className="text-slate-500">Vendida para</span>{" "}
+                      <span className="text-muted-foreground">Vendida para</span>{" "}
                       <span className="break-all font-medium">{a.soldTo || "—"}</span>{" "}
                     </div>
                   )}{" "}
                   {a.isSubscription && (
-                    <div className="rounded-lg bg-emerald-50 p-3 text-sm">
+                    <div className="rounded-2xl bg-primary/5 p-4 text-sm border border-primary/10">
                       <p>
-                        <span className="text-slate-500">Plano: </span>
+                        <span className="text-muted-foreground">Plano: </span>
                         <span className="font-medium">{a.plan || "—"}</span>
                       </p>
                       <p>
-                        <span className="text-slate-500">Preço: </span>
+                        <span className="text-muted-foreground">Preço: </span>
                         <span className="font-medium">
                           {a.price ? brl(parseFloat(a.price.replace(",", ".")) || 0) : "—"}
                           {a.price ? (a.cycle === "yearly" ? " / ano" : " / mês") : ""}
                         </span>
                       </p>
                       <p>
-                        <span className="text-slate-500">Renovação: </span>
+                        <span className="text-muted-foreground">Renovação: </span>
                         <span className="font-medium">{formatDate(a.renewal)}</span>
                       </p>
                     </div>
                   )}
-                  {a.notes && <p className="text-slate-500">{a.notes}</p>}
+                  {a.notes && <p className="text-muted-foreground">{a.notes}</p>}
                 </div>
-                <div className="mt-4 flex gap-2 border-t border-slate-100 pt-4">
+                <div className="mt-4 flex gap-2 border-t border-border pt-4">
                   {confirmDeleteId === a.id ? (
                     <>
                       <button
@@ -1415,7 +1418,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                        className="rounded-lg border border-input px-3 py-1.5 text-sm"
                       >
                         Cancelar
                       </button>
@@ -1429,7 +1432,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => openSoldForm(a)}
-                            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+                            className="rounded-xl border border-input bg-transparent px-4 py-2 text-xs font-bold uppercase tracking-wider text-foreground hover:bg-accent transition-all"
                           >
                             {" "}
                             Alterar venda{" "}
@@ -1437,7 +1440,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => clearSold(a)}
-                            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+                            className="rounded-xl border border-input bg-transparent px-4 py-2 text-xs font-bold uppercase tracking-wider text-foreground hover:bg-accent transition-all"
                           >
                             {" "}
                             Desfazer venda{" "}
@@ -1447,7 +1450,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => openSoldForm(a)}
-                          className="rounded-lg border border-emerald-600 px-3 py-1.5 text-sm font-semibold text-emerald-700"
+                          className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-primary hover:bg-primary/10 transition-all"
                         >
                           {" "}
                           Marcar como vendida{" "}
@@ -1456,14 +1459,14 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => startEdit(a)}
-                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+                        className="rounded-xl border border-input bg-transparent px-4 py-2 text-xs font-bold uppercase tracking-wider text-foreground hover:bg-accent transition-all"
                       >
                         Editar
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(a.id)}
-                        className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-600"
+                        className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-destructive hover:bg-destructive/10 transition-all"
                       >
                         Excluir
                       </button>
@@ -1501,7 +1504,7 @@ export default function App() {
                           setSoldFormId(null);
                           setSoldToInput("");
                         }}
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                        className="rounded-lg border border-input bg-card px-3 py-1.5 text-sm"
                       >
                         {" "}
                         Cancelar{" "}
@@ -1514,9 +1517,9 @@ export default function App() {
           </div>
         )}
 
-        <div className="mt-6 rounded-2xl bg-white p-5 shadow">
+        <div className="mt-8 rounded-3xl bg-card p-8 shadow-xl border border-border animate-in fade-in slide-in-from-top-4 duration-300">
           <h2 className="text-base font-bold">Backup do cofre</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-muted-foreground">
             O backup é o cofre criptografado — só abre com a senha mestra. Guarde o arquivo em um lugar seguro para não
             perder suas contas se trocar de aparelho ou limpar o navegador.
           </p>
@@ -1524,14 +1527,14 @@ export default function App() {
             <button
               type="button"
               onClick={exportBackup}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"
             >
               Exportar backup
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current && fileInputRef.current.click()}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+              className="rounded-lg border border-input px-4 py-2 text-sm font-semibold"
             >
               Importar backup
             </button>
@@ -1547,7 +1550,7 @@ export default function App() {
           {importCandidate && (
             <div className="mt-3 rounded-xl bg-amber-50 p-4 text-sm">
               <p className="font-semibold">Importar este backup?</p>
-              <p className="mt-1 text-slate-600">
+              <p className="mt-1 text-muted-foreground">
                 O cofre atual deste navegador será substituído pelo backup. Para abri-lo você vai precisar da senha
                 mestra dele.
               </p>
@@ -1555,14 +1558,14 @@ export default function App() {
                 <button
                   type="button"
                   onClick={confirmImport}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white"
                 >
                   Sim, importar
                 </button>
                 <button
                   type="button"
                   onClick={cancelImport}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold"
+                  className="rounded-lg border border-input px-4 py-2 text-sm font-semibold"
                 >
                   Cancelar
                 </button>
@@ -1571,9 +1574,9 @@ export default function App() {
           )}
         </div>
 
-        <div className="mt-6 rounded-2xl bg-white p-5 shadow">
+        <div className="mt-8 rounded-3xl bg-card p-8 shadow-xl border border-border animate-in fade-in slide-in-from-top-4 duration-300">
           <h2 className="text-base font-bold">Trocar senha mestra</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-muted-foreground">
             A senha nova passa a valer na hora. Anote-a em um lugar seguro — sem ela ninguém abre o cofre, nem mesmo com
             o backup.
           </p>
@@ -1584,7 +1587,7 @@ export default function App() {
               onChange={(e) => setNewMasterPass(e.target.value)}
               placeholder="Senha nova (mínimo 8 caracteres)"
               autoComplete="new-password"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input px-3 py-2 text-sm"
             />
             <input
               type="password"
@@ -1592,12 +1595,12 @@ export default function App() {
               onChange={(e) => setNewMasterConfirm(e.target.value)}
               placeholder="Repita a senha nova"
               autoComplete="new-password"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-input px-3 py-2 text-sm"
             />
             <button
               type="submit"
               disabled={changingPass}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {changingPass ? "Trocando..." : "Trocar senha"}
             </button>
@@ -1606,7 +1609,7 @@ export default function App() {
           {changePassMsg && <p className="mt-2 text-sm font-semibold text-green-700">{changePassMsg}</p>}
         </div>
 
-        <p className="mt-8 text-center text-xs text-slate-500">
+        <p className="mt-8 text-center text-xs text-muted-foreground">
           Cofre protegido por senha mestra. O cofre criptografado fica na nuvem e é o mesmo em qualquer navegador com a
           mesma senha. O cofre bloqueia sozinho após 5 minutos sem uso.
         </p>
