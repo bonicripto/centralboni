@@ -332,6 +332,48 @@ export default function App() {
     setPhase("locked");
   }
 
+  /* ---------- troca da senha mestra ---------- */
+
+  const [newMasterPass, setNewMasterPass] = useState("");
+  const [newMasterConfirm, setNewMasterConfirm] = useState("");
+  const [changePassError, setChangePassError] = useState("");
+  const [changePassMsg, setChangePassMsg] = useState("");
+  const [changingPass, setChangingPass] = useState(false);
+
+  async function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    setChangePassError("");
+    setChangePassMsg("");
+    if (newMasterPass.length < 8) {
+      setChangePassError("A senha mestra precisa ter pelo menos 8 caracteres.");
+      return;
+    }
+    if (newMasterPass !== newMasterConfirm) {
+      setChangePassError("As senhas não coincidem. Digite a mesma senha nos dois campos.");
+      return;
+    }
+    if (!keyRef.current) {
+      setChangePassError("O cofre não está aberto. Abra o cofre e tente de novo.");
+      return;
+    }
+    setChangingPass(true);
+    try {
+      const newSalt = crypto.getRandomValues(new Uint8Array(16));
+      const newKey = await deriveKey(newMasterPass, newSalt);
+      const vault = await encryptAccounts(newKey, accounts, newSalt);
+      localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
+      keyRef.current = newKey;
+      saltRef.current = newSalt;
+      setNewMasterPass("");
+      setNewMasterConfirm("");
+      setChangePassMsg("Senha mestra alterada. A partir de agora use a senha nova para abrir o cofre.");
+    } catch {
+      setChangePassError("Não consegui trocar a senha. Tente de novo.");
+    } finally {
+      setChangingPass(false);
+    }
+  }
+
   /* ---------- backup do cofre (o arquivo é o cofre criptografado) ---------- */
 
   const [importCandidate, setImportCandidate] = useState<VaultFile | null>(null);
@@ -1212,6 +1254,41 @@ export default function App() {
               </div>
             </div>
           )}
+        </div>
+
+        <div className="mt-6 rounded-2xl bg-white p-5 shadow">
+          <h2 className="text-base font-bold">Trocar senha mestra</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            A senha nova passa a valer na hora. Anote-a em um lugar seguro — sem ela ninguém
+            abre o cofre, nem mesmo com o backup.
+          </p>
+          <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
+            <input
+              type="password"
+              value={newMasterPass}
+              onChange={(e) => setNewMasterPass(e.target.value)}
+              placeholder="Senha nova (mínimo 8 caracteres)"
+              autoComplete="new-password"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="password"
+              value={newMasterConfirm}
+              onChange={(e) => setNewMasterConfirm(e.target.value)}
+              placeholder="Repita a senha nova"
+              autoComplete="new-password"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={changingPass}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {changingPass ? "Trocando..." : "Trocar senha"}
+            </button>
+          </form>
+          {changePassError && <p className="mt-2 text-sm font-semibold text-red-600">{changePassError}</p>}
+          {changePassMsg && <p className="mt-2 text-sm font-semibold text-green-700">{changePassMsg}</p>}
         </div>
 
         <p className="mt-8 text-center text-xs text-slate-500">
