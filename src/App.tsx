@@ -106,14 +106,14 @@ function bufToB64(buf: ArrayBuffer | Uint8Array): string {
   return btoa(s);
 }
 
-function b64ToBuf(b64: string): Uint8Array {
+function b64ToBuf(b64: string): Uint8Array<ArrayBuffer> {
   const s = atob(b64);
   const bytes = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
   return bytes;
 }
 
-async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" },
@@ -174,7 +174,7 @@ async function fetchRemoteVault(vaultId: string): Promise<RemoteVault | null> {
   );
   if (!res.ok) return null;
   const rows = (await res.json()) as RemoteVault[];
-  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+  return Array.isArray(rows) && rows.length > 0 ? (rows[0] ?? null) : null;
 }
 
 async function pushRemoteVault(vaultId: string, vault: VaultFile, updatedAt: number): Promise<boolean> {
