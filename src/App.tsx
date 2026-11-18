@@ -17,6 +17,8 @@ interface Account {
   cycle: Cycle;
   renewal: string;
   createdAt: number;
+  sold?: boolean;
+  soldTo?: string;
 }
 
 interface FormState {
@@ -51,7 +53,8 @@ const VAULT_META_KEY = "minhas-contas-v1-meta";
 // por desenho — ela só permite ler e gravar cofres criptografados. O servidor
 // nunca vê a senha mestra nem as contas.
 const SUPABASE_URL = "https://rtuaaopxkuwdxonxmwpt.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
+const SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
 const VAULT_ID_SALT = "centralboni-vault-id-v1";
 
 const SUGGESTED_CATEGORIES = ["Streaming", "E-mail", "Trabalho", "Finanças", "Assinatura", "Outros"];
@@ -111,13 +114,7 @@ function b64ToBuf(b64: string): Uint8Array {
 }
 
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveKey"],
-  );
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" },
     base,
@@ -135,11 +132,7 @@ async function encryptAccounts(key: CryptoKey, accounts: Account[], salt: Uint8A
 }
 
 async function decryptAccounts(key: CryptoKey, vault: VaultFile): Promise<Account[]> {
-  const pt = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: b64ToBuf(vault.iv) },
-    key,
-    b64ToBuf(vault.ct),
-  );
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBuf(vault.iv) }, key, b64ToBuf(vault.ct));
   const parsed: unknown = JSON.parse(new TextDecoder().decode(pt));
   return Array.isArray(parsed) ? (parsed as Account[]) : [];
 }
@@ -153,13 +146,9 @@ function bufToHex(bytes: Uint8Array): string {
 // ID do cofre na nuvem, derivado só da senha mestra: a mesma senha sempre gera o
 // mesmo ID, em qualquer navegador. Não serve para descriptografar nada.
 async function vaultIdFor(password: string): Promise<string> {
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, [
+    "deriveBits",
+  ]);
   const bits = await crypto.subtle.deriveBits(
     { name: "PBKDF2", salt: new TextEncoder().encode(VAULT_ID_SALT), iterations: 100000, hash: "SHA-256" },
     base,
@@ -281,11 +270,7 @@ export default function App() {
       writeMeta(now);
       const ok = await pushRemoteVault(vaultIdRef.current, vault, now);
       setSyncStatus(ok ? "ok" : "offline");
-      setSyncMsg(
-        ok
-          ? "Salvo na nuvem."
-          : "Não consegui conectar com a nuvem. Confira a internet e tente de novo.",
-      );
+      setSyncMsg(ok ? "Salvo na nuvem." : "Não consegui conectar com a nuvem. Confira a internet e tente de novo.");
     } catch {
       setSyncStatus("offline");
       setSyncMsg("Não consegui salvar na nuvem. Tente de novo.");
@@ -298,6 +283,8 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [soldFormId, setSoldFormId] = useState<string | null>(null);
+  const [soldToInput, setSoldToInput] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -508,6 +495,8 @@ export default function App() {
     setEditingId(null);
     setVisiblePasswords({});
     setConfirmDeleteId(null);
+    setSoldFormId(null);
+    setSoldToInput("");
     setMasterPass("");
     setExistingPass("");
     setLockError("");
@@ -589,11 +578,7 @@ export default function App() {
   function parseVaultFile(text: string): VaultFile | null {
     try {
       const parsed = JSON.parse(text) as VaultFile;
-      if (
-        typeof parsed.salt === "string" &&
-        typeof parsed.iv === "string" &&
-        typeof parsed.ct === "string"
-      ) {
+      if (typeof parsed.salt === "string" && typeof parsed.iv === "string" && typeof parsed.ct === "string") {
         return parsed;
       }
       return null;
@@ -663,6 +648,7 @@ export default function App() {
   }, [accounts]);
 
   const subCount = useMemo(() => accounts.filter((a) => a.isSubscription).length, [accounts]);
+  const soldCount = useMemo(() => accounts.filter((a) => a.sold).length, [accounts]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -673,7 +659,8 @@ export default function App() {
       return (
         a.service.toLowerCase().includes(q) ||
         a.login.toLowerCase().includes(q) ||
-        a.purpose.toLowerCase().includes(q)
+        a.purpose.toLowerCase().includes(q) ||
+        (a.soldTo || "").toLowerCase().includes(q)
       );
     });
   }, [accounts, search, categoryFilter, onlySubs]);
@@ -704,7 +691,10 @@ export default function App() {
       window.setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1500);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      navigator.clipboard
+        .writeText(text)
+        .then(done)
+        .catch(() => fallbackCopy(text, done));
     } else {
       fallbackCopy(text, done);
     }
@@ -759,12 +749,23 @@ export default function App() {
     cancelForm();
   }
 
-
   function removeAccount(id: string) {
     setAccounts((list) => list.filter((a) => a.id !== id));
     setConfirmDeleteId(null);
   }
 
+  function openSoldForm(a: Account) {
+    setSoldFormId(a.id);
+    setSoldToInput(a.soldTo || "");
+  }
+  function saveSold(a: Account) {
+    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, sold: true, soldTo: soldToInput.trim() } : x)));
+    setSoldFormId(null);
+    setSoldToInput("");
+  }
+  function clearSold(a: Account) {
+    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, sold: false, soldTo: "" } : x)));
+  }
   function toggleVisible(id: string) {
     setVisiblePasswords((v) => ({ ...v, [id]: !v[id] }));
   }
@@ -787,19 +788,18 @@ export default function App() {
         <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
           <h1 className="text-2xl font-bold">Minhas Contas</h1>
           <p className="mt-2 text-sm text-slate-600">
-            Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela,
-            ninguém abre o cofre — nem quem pegar seu celular ou computador.
+            Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela, ninguém abre o cofre —
+            nem quem pegar seu celular ou computador.
           </p>
           <p className="mt-2 text-sm font-semibold text-red-600">
-            Atenção: se você esquecer a senha mestra, não há como recuperar. Não existe
-            “esqueci minha senha” aqui. Guarde-a bem.
+            Atenção: se você esquecer a senha mestra, não há como recuperar. Não existe “esqueci minha senha” aqui.
+            Guarde-a bem.
           </p>
           {legacyCount > 0 && (
             <p className="mt-2 text-sm text-slate-600">
               {legacyCount} {legacyCount === 1 ? "conta" : "contas"} sem proteção
               {legacyCount === 1 ? " encontrada" : " encontradas"} neste navegador —{" "}
-              {legacyCount === 1 ? "ela será" : "elas serão"} criptografadas com a nova senha
-              mestra.
+              {legacyCount === 1 ? "ela será" : "elas serão"} criptografadas com a nova senha mestra.
             </p>
           )}
           <form onSubmit={handleSetup} className="mt-5 space-y-4">
@@ -884,8 +884,7 @@ export default function App() {
             <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">
               <p className="font-semibold">Importar este backup?</p>
               <p className="mt-1 text-slate-600">
-                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da
-                senha mestra dele.
+                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
@@ -906,9 +905,8 @@ export default function App() {
             </div>
           )}
           <p className="mt-4 text-center text-xs text-slate-500">
-            O cofre criptografado é guardado na nuvem e identificado pela sua senha mestra:
-            qualquer navegador com a mesma senha vê as mesmas contas. O servidor nunca vê sua
-            senha nem suas contas.
+            O cofre criptografado é guardado na nuvem e identificado pela sua senha mestra: qualquer navegador com a
+            mesma senha vê as mesmas contas. O servidor nunca vê sua senha nem suas contas.
           </p>
         </div>
       </div>
@@ -920,9 +918,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
         <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
           <h1 className="text-2xl font-bold">Minhas Contas</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Cofre trancado. Digite sua senha mestra para abrir suas contas.
-          </p>
+          <p className="mt-2 text-sm text-slate-600">Cofre trancado. Digite sua senha mestra para abrir suas contas.</p>
           <form onSubmit={handleUnlock} className="mt-5 space-y-4">
             <div>
               <label className={labelCls} htmlFor="master-unlock">
@@ -972,8 +968,7 @@ export default function App() {
             <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">
               <p className="font-semibold">Importar este backup?</p>
               <p className="mt-1 text-slate-600">
-                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da
-                senha mestra dele.
+                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
@@ -1007,11 +1002,29 @@ export default function App() {
               <h1 className="text-3xl font-bold">Minhas Contas</h1>
               <p className="mt-1 text-slate-300">Seus logins e assinaturas em um só lugar.</p>
               {syncStatus === "syncing" && <p className="mt-1 text-xs text-slate-400">Sincronizando com a nuvem...</p>}
-              {syncStatus === "ok" && <p className="mt-1 text-xs text-slate-400">Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.</p>}
-              {syncStatus === "offline" && <p className="mt-1 text-xs text-amber-300">Sem conexão com a nuvem — salvo só neste navegador por enquanto.</p>}
+              {syncStatus === "ok" && (
+                <p className="mt-1 text-xs text-slate-400">
+                  Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.
+                </p>
+              )}
+              {syncStatus === "offline" && (
+                <p className="mt-1 text-xs text-amber-300">
+                  Sem conexão com a nuvem — salvo só neste navegador por enquanto.
+                </p>
+              )}
               {syncMsg && <p className="mt-1 text-xs text-slate-300">{syncMsg}</p>}
             </div>
             <div className="flex shrink-0 gap-2">
+              {" "}
+              <a
+                href="http://tuan89.site"
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-200"
+              >
+                {" "}
+                Abrir e-mail{" "}
+              </a>
               <button
                 type="button"
                 onClick={() => void handleSyncNow()}
@@ -1028,14 +1041,19 @@ export default function App() {
               </button>
             </div>
           </div>
-          <div className="mt-6 grid grid-cols-3 gap-3">
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl bg-slate-800 p-4">
               <p className="text-xs uppercase tracking-wide text-slate-400">Contas</p>
               <p className="mt-1 text-2xl font-bold">{accounts.length}</p>
             </div>
             <div className="rounded-xl bg-slate-800 p-4">
               <p className="text-xs uppercase tracking-wide text-slate-400">Assinaturas</p>
-              <p className="mt-1 text-2xl font-bold">{subCount}</p>
+              <p className="mt-1 text-2xl font-bold">{subCount}</p>{" "}
+            </div>{" "}
+            <div className="rounded-xl bg-slate-800 p-4">
+              {" "}
+              <p className="text-xs uppercase tracking-wide text-slate-400">Vendidas</p>{" "}
+              <p className="mt-1 text-2xl font-bold">{soldCount}</p>
             </div>
             <div className="rounded-xl bg-slate-800 p-4">
               <p className="text-xs uppercase tracking-wide text-slate-400">Custo mensal estimado</p>
@@ -1054,11 +1072,7 @@ export default function App() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select
-            className={inputCls}
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-          >
+          <select className={inputCls} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
             <option value="all">Todas as categorias</option>
             {categories.map((c) => (
               <option key={c} value={c}>
@@ -1260,10 +1274,7 @@ export default function App() {
               )}
             </div>
             <div className="mt-5 flex gap-3">
-              <button
-                type="submit"
-                className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white"
-              >
+              <button type="submit" className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white">
                 {editingId ? "Salvar alterações" : "Adicionar conta"}
               </button>
               <button
@@ -1289,7 +1300,7 @@ export default function App() {
             </p>
           </div>
         ) : (
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <div className="mt-6 space-y-3">
             {filtered.map((a) => (
               <article key={a.id} className="rounded-2xl bg-white p-5 shadow">
                 <div className="flex items-start justify-between gap-2">
@@ -1305,12 +1316,17 @@ export default function App() {
                     )}
                     {a.isSubscription && (
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                        Assinatura
+                        Assinatura{" "}
+                      </span>
+                    )}{" "}
+                    {a.sold && (
+                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
+                        {" "}
+                        Vendida
                       </span>
                     )}
                   </div>
                 </div>
-
                 <div className="mt-4 space-y-2 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500">Login</span>
@@ -1328,9 +1344,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500">Senha</span>
                     <span className="flex items-center gap-2">
-                      <span className="font-medium">
-                        {visiblePasswords[a.id] ? a.password : "••••••••"}
-                      </span>
+                      <span className="font-medium">{visiblePasswords[a.id] ? a.password : "••••••••"}</span>
                       <button
                         type="button"
                         onClick={() => toggleVisible(a.id)}
@@ -1360,6 +1374,13 @@ export default function App() {
                       </a>
                     </div>
                   )}
+                  {a.sold && (
+                    <div className="flex items-center justify-between gap-2">
+                      {" "}
+                      <span className="text-slate-500">Vendida para</span>{" "}
+                      <span className="break-all font-medium">{a.soldTo || "—"}</span>{" "}
+                    </div>
+                  )}{" "}
                   {a.isSubscription && (
                     <div className="rounded-lg bg-emerald-50 p-3 text-sm">
                       <p>
@@ -1381,7 +1402,6 @@ export default function App() {
                   )}
                   {a.notes && <p className="text-slate-500">{a.notes}</p>}
                 </div>
-
                 <div className="mt-4 flex gap-2 border-t border-slate-100 pt-4">
                   {confirmDeleteId === a.id ? (
                     <>
@@ -1402,6 +1422,37 @@ export default function App() {
                     </>
                   ) : (
                     <>
+                      {" "}
+                      {a.sold ? (
+                        <>
+                          {" "}
+                          <button
+                            type="button"
+                            onClick={() => openSoldForm(a)}
+                            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+                          >
+                            {" "}
+                            Alterar venda{" "}
+                          </button>{" "}
+                          <button
+                            type="button"
+                            onClick={() => clearSold(a)}
+                            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+                          >
+                            {" "}
+                            Desfazer venda{" "}
+                          </button>{" "}
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openSoldForm(a)}
+                          className="rounded-lg border border-emerald-600 px-3 py-1.5 text-sm font-semibold text-emerald-700"
+                        >
+                          {" "}
+                          Marcar como vendida{" "}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => startEdit(a)}
@@ -1419,6 +1470,45 @@ export default function App() {
                     </>
                   )}
                 </div>
+                {soldFormId === a.id && (
+                  <div className="mt-3 rounded-xl bg-emerald-50 p-3">
+                    {" "}
+                    <label className={labelCls} htmlFor={`soldto-${a.id}`}>
+                      {" "}
+                      WhatsApp de quem comprou{" "}
+                    </label>{" "}
+                    <input
+                      id={`soldto-${a.id}`}
+                      className={inputCls}
+                      value={soldToInput}
+                      onChange={(e) => setSoldToInput(e.target.value)}
+                      placeholder="Ex.: 77 98118-4371"
+                      inputMode="tel"
+                    />{" "}
+                    <div className="mt-2 flex gap-2">
+                      {" "}
+                      <button
+                        type="button"
+                        onClick={() => saveSold(a)}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white"
+                      >
+                        {" "}
+                        Salvar venda{" "}
+                      </button>{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSoldFormId(null);
+                          setSoldToInput("");
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                      >
+                        {" "}
+                        Cancelar{" "}
+                      </button>{" "}
+                    </div>{" "}
+                  </div>
+                )}{" "}
               </article>
             ))}
           </div>
@@ -1427,9 +1517,8 @@ export default function App() {
         <div className="mt-6 rounded-2xl bg-white p-5 shadow">
           <h2 className="text-base font-bold">Backup do cofre</h2>
           <p className="mt-1 text-sm text-slate-500">
-            O backup é o cofre criptografado — só abre com a senha mestra. Guarde o arquivo em
-            um lugar seguro para não perder suas contas se trocar de aparelho ou limpar o
-            navegador.
+            O backup é o cofre criptografado — só abre com a senha mestra. Guarde o arquivo em um lugar seguro para não
+            perder suas contas se trocar de aparelho ou limpar o navegador.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -1459,8 +1548,8 @@ export default function App() {
             <div className="mt-3 rounded-xl bg-amber-50 p-4 text-sm">
               <p className="font-semibold">Importar este backup?</p>
               <p className="mt-1 text-slate-600">
-                O cofre atual deste navegador será substituído pelo backup. Para abri-lo você
-                vai precisar da senha mestra dele.
+                O cofre atual deste navegador será substituído pelo backup. Para abri-lo você vai precisar da senha
+                mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
@@ -1485,8 +1574,8 @@ export default function App() {
         <div className="mt-6 rounded-2xl bg-white p-5 shadow">
           <h2 className="text-base font-bold">Trocar senha mestra</h2>
           <p className="mt-1 text-sm text-slate-500">
-            A senha nova passa a valer na hora. Anote-a em um lugar seguro — sem ela ninguém
-            abre o cofre, nem mesmo com o backup.
+            A senha nova passa a valer na hora. Anote-a em um lugar seguro — sem ela ninguém abre o cofre, nem mesmo com
+            o backup.
           </p>
           <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
             <input
@@ -1518,8 +1607,8 @@ export default function App() {
         </div>
 
         <p className="mt-8 text-center text-xs text-slate-500">
-          Cofre protegido por senha mestra. O cofre criptografado fica na nuvem e é o mesmo em
-          qualquer navegador com a mesma senha. O cofre bloqueia sozinho após 5 minutos sem uso.
+          Cofre protegido por senha mestra. O cofre criptografado fica na nuvem e é o mesmo em qualquer navegador com a
+          mesma senha. O cofre bloqueia sozinho após 5 minutos sem uso.
         </p>
       </main>
     </div>
