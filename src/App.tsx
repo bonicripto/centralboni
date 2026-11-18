@@ -44,6 +44,15 @@ type Phase = "loading" | "setup" | "locked" | "open";
 
 const VAULT_KEY = "minhas-contas-v1-vault";
 const LEGACY_KEY = "minhas-contas-v1";
+const VAULT_META_KEY = "minhas-contas-v1-meta";
+
+// Nuvem (Supabase): o cofre criptografado é guardado aqui, identificado por um
+// ID derivado da senha mestra. A chave pública (anon) vai embutida no JS do site
+// por desenho — ela só permite ler e gravar cofres criptografados. O servidor
+// nunca vê a senha mestra nem as contas.
+const SUPABASE_URL = "https://rtuaaopxkuwdxonxmwpt.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
+const VAULT_ID_SALT = "centralboni-vault-id-v1";
 
 const SUGGESTED_CATEGORIES = ["Streaming", "E-mail", "Trabalho", "Finanças", "Assinatura", "Outros"];
 
@@ -83,7 +92,7 @@ function formatDate(iso: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
-/* ---------- criptografia do cofre (tudo local, nada vai para servidor) ---------- */
+/* ---------- criptografia do cofre (só o cofre criptografado vai para a nuvem) ---------- */
 
 function bufToB64(buf: ArrayBuffer | Uint8Array): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
@@ -135,6 +144,87 @@ async function decryptAccounts(key: CryptoKey, vault: VaultFile): Promise<Accoun
   return Array.isArray(parsed) ? (parsed as Account[]) : [];
 }
 
+function bufToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// ID do cofre na nuvem, derivado só da senha mestra: a mesma senha sempre gera o
+// mesmo ID, em qualquer navegador. Não serve para descriptografar nada.
+async function vaultIdFor(password: string): Promise<string> {
+  const base = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: new TextEncoder().encode(VAULT_ID_SALT), iterations: 100000, hash: "SHA-256" },
+    base,
+    256,
+  );
+  return bufToHex(new Uint8Array(bits));
+}
+
+interface RemoteVault {
+  blob: VaultFile;
+  updated_at: number;
+}
+
+async function fetchRemoteVault(vaultId: string): Promise<RemoteVault | null> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/vaults?vault_id=eq.${encodeURIComponent(vaultId)}&select=blob,updated_at`,
+    {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      },
+    },
+  );
+  if (!res.ok) return null;
+  const rows = (await res.json()) as RemoteVault[];
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+async function pushRemoteVault(vaultId: string, vault: VaultFile, updatedAt: number): Promise<boolean> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/vaults`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({ vault_id: vaultId, blob: vault, updated_at: updatedAt }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function readMeta(): { updatedAt: number } {
+  try {
+    const raw = localStorage.getItem(VAULT_META_KEY);
+    if (!raw) return { updatedAt: 0 };
+    const parsed = JSON.parse(raw) as { updatedAt?: number };
+    return { updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0 };
+  } catch {
+    return { updatedAt: 0 };
+  }
+}
+
+function writeMeta(updatedAt: number) {
+  try {
+    localStorage.setItem(VAULT_META_KEY, JSON.stringify({ updatedAt }));
+  } catch {
+    // armazenamento indisponível; segue sem registrar
+  }
+}
+
 function readVault(): VaultFile | null {
   try {
     const raw = localStorage.getItem(VAULT_KEY);
@@ -170,6 +260,28 @@ export default function App() {
   const [lockError, setLockError] = useState("");
   const [busy, setBusy] = useState(false);
   const [legacyCount, setLegacyCount] = useState(0);
+
+  // Nuvem: qual cofre é este (ID derivado da senha) e o estado da sincronização.
+  const vaultIdRef = useRef<string | null>(null);
+  const importedRef = useRef(false);
+  const pushTimerRef = useRef<number | null>(null);
+  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "ok" | "offline">("idle");
+  const [existingPass, setExistingPass] = useState("");
+
+  async function pushCurrentVault(vault: VaultFile, updatedAt: number) {
+    const vaultId = vaultIdRef.current;
+    if (!vaultId) return;
+    setSyncStatus("syncing");
+    const ok = await pushRemoteVault(vaultId, vault, updatedAt);
+    setSyncStatus(ok ? "ok" : "offline");
+  }
+
+  function schedulePush(vault: VaultFile, updatedAt: number) {
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = window.setTimeout(() => {
+      void pushCurrentVault(vault, updatedAt);
+    }, 800);
+  }
 
   const [form, setForm] = useState<FormState>(emptyForm);
   const [showForm, setShowForm] = useState(false);
@@ -214,6 +326,9 @@ export default function App() {
         } catch {
           // armazenamento indisponível; segue sem salvar
         }
+        const now = Date.now();
+        writeMeta(now);
+        schedulePush(vault, now);
       })
       .catch(() => {
         // falha ao criptografar; os dados em tela continuam, sem salvar
@@ -279,6 +394,11 @@ export default function App() {
       }
       keyRef.current = key;
       saltRef.current = salt;
+      vaultIdRef.current = await vaultIdFor(masterPass);
+      importedRef.current = false;
+      const now = Date.now();
+      writeMeta(now);
+      await pushCurrentVault(vault, now);
       setAccounts(migrated);
       setMasterPass("");
       setMasterConfirm("");
@@ -290,29 +410,81 @@ export default function App() {
     }
   }
 
-  async function handleUnlock(e: FormEvent) {
+  async function handleUnlock(e: FormEvent, passwordOverride?: string) {
     e.preventDefault();
     setLockError("");
-    const vault = readVault();
-    if (!vault) {
-      setLockError("Cofre não encontrado neste navegador.");
-      return;
-    }
+    const password = passwordOverride ?? masterPass;
     if (!window.crypto || !window.crypto.subtle) {
       setLockError("Este navegador não suporta criptografia. Abra o site em outro navegador.");
       return;
     }
     setBusy(true);
     try {
-      const key = await deriveKey(masterPass, b64ToBuf(vault.salt));
-      const list = await decryptAccounts(key, vault);
-      keyRef.current = key;
-      saltRef.current = b64ToBuf(vault.salt);
-      setAccounts(list);
+      const vaultId = await vaultIdFor(password);
+      let remote: RemoteVault | null = null;
+      try {
+        remote = await fetchRemoteVault(vaultId);
+      } catch {
+        remote = null;
+      }
+      const localVault = readVault();
+      const localMeta = readMeta();
+      // Candidatos: o mais novo primeiro. Um backup recém-importado sempre vence.
+      const candidates: VaultFile[] = [];
+      if (importedRef.current && localVault) {
+        candidates.push(localVault);
+        if (remote) candidates.push(remote.blob);
+      } else if (remote && localVault) {
+        if (remote.updated_at > localMeta.updatedAt) candidates.push(remote.blob, localVault);
+        else candidates.push(localVault, remote.blob);
+      } else if (localVault) {
+        candidates.push(localVault);
+      } else if (remote) {
+        candidates.push(remote.blob);
+      }
+      if (candidates.length === 0) {
+        setLockError("Nenhum cofre com essa senha. Confira a senha ou crie um cofre novo.");
+        return;
+      }
+      let opened: { key: CryptoKey; salt: Uint8Array; list: Account[] } | null = null;
+      let openedFromRemote = false;
+      for (const candidate of candidates) {
+        try {
+          const key = await deriveKey(password, b64ToBuf(candidate.salt));
+          const list = await decryptAccounts(key, candidate);
+          opened = { key, salt: b64ToBuf(candidate.salt), list };
+          openedFromRemote = remote !== null && candidate === remote.blob;
+          const now = Date.now();
+          try {
+            localStorage.setItem(VAULT_KEY, JSON.stringify(candidate));
+          } catch {
+            // segue: os dados em tela continuam
+          }
+          writeMeta(now);
+          vaultIdRef.current = vaultId;
+          importedRef.current = false;
+          if (openedFromRemote) {
+            setSyncStatus("ok");
+          } else {
+            void pushCurrentVault(candidate, now);
+          }
+          break;
+        } catch {
+          // senha não abre este candidato; tenta o próximo
+        }
+      }
+      if (!opened) {
+        setLockError("Senha mestra incorreta. Tente novamente.");
+        return;
+      }
+      keyRef.current = opened.key;
+      saltRef.current = opened.salt;
+      setAccounts(opened.list);
       setMasterPass("");
+      setExistingPass("");
       setPhase("open");
     } catch {
-      setLockError("Senha mestra incorreta. Tente novamente.");
+      setLockError("Não foi possível abrir o cofre. Tente novamente.");
     } finally {
       setBusy(false);
     }
@@ -321,6 +493,8 @@ export default function App() {
   function lock() {
     keyRef.current = null;
     saltRef.current = null;
+    vaultIdRef.current = null;
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
     setAccounts([]);
     setForm(emptyForm);
     setShowForm(false);
@@ -328,7 +502,9 @@ export default function App() {
     setVisiblePasswords({});
     setConfirmDeleteId(null);
     setMasterPass("");
+    setExistingPass("");
     setLockError("");
+    setSyncStatus("idle");
     setPhase("locked");
   }
 
@@ -364,6 +540,11 @@ export default function App() {
       localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
       keyRef.current = newKey;
       saltRef.current = newSalt;
+      vaultIdRef.current = await vaultIdFor(newMasterPass);
+      importedRef.current = false;
+      const now = Date.now();
+      writeMeta(now);
+      await pushCurrentVault(vault, now);
       setNewMasterPass("");
       setNewMasterConfirm("");
       setChangePassMsg("Senha mestra alterada. A partir de agora use a senha nova para abrir o cofre.");
@@ -447,6 +628,8 @@ export default function App() {
     }
     setImportCandidate(null);
     setImportError("");
+    importedRef.current = true;
+    writeMeta(Date.now());
     lock();
   }
 
@@ -651,6 +834,28 @@ export default function App() {
             </button>
           </form>
           <div className="mt-4 border-t border-slate-200 pt-4 text-center">
+            <p className="text-xs text-slate-500">Já tem um cofre com uma senha mestra?</p>
+            <form onSubmit={(e) => void handleUnlock(e, existingPass)} className="mt-2 space-y-2">
+              <input
+                className={inputCls}
+                type="password"
+                value={existingPass}
+                onChange={(e) => setExistingPass(e.target.value)}
+                placeholder="Digite a senha mestra do cofre"
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50"
+              >
+                {busy ? "Abrindo cofre..." : "Abrir meu cofre"}
+              </button>
+            </form>
+            {lockError && <p className="mt-2 text-sm font-semibold text-red-600">{lockError}</p>}
+          </div>
+          <div className="mt-4 border-t border-slate-200 pt-4 text-center">
             <p className="text-xs text-slate-500">Já tem um backup do cofre?</p>
             <button
               type="button"
@@ -694,8 +899,9 @@ export default function App() {
             </div>
           )}
           <p className="mt-4 text-center text-xs text-slate-500">
-            Os dados ficam criptografados neste navegador e nunca saem dele. Nenhum dado seu vai
-            para servidor nenhum.
+            O cofre criptografado é guardado na nuvem e identificado pela sua senha mestra:
+            qualquer navegador com a mesma senha vê as mesmas contas. O servidor nunca vê sua
+            senha nem suas contas.
           </p>
         </div>
       </div>
@@ -793,6 +999,9 @@ export default function App() {
             <div>
               <h1 className="text-3xl font-bold">Minhas Contas</h1>
               <p className="mt-1 text-slate-300">Seus logins e assinaturas em um só lugar.</p>
+              {syncStatus === "syncing" && <p className="mt-1 text-xs text-slate-400">Sincronizando com a nuvem...</p>}
+              {syncStatus === "ok" && <p className="mt-1 text-xs text-slate-400">Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.</p>}
+              {syncStatus === "offline" && <p className="mt-1 text-xs text-amber-300">Sem conexão com a nuvem — salvo só neste navegador por enquanto.</p>}
             </div>
             <button
               type="button"
@@ -1292,8 +1501,8 @@ export default function App() {
         </div>
 
         <p className="mt-8 text-center text-xs text-slate-500">
-          Cofre protegido por senha mestra. Os dados ficam criptografados neste navegador e nunca
-          saem dele. O cofre bloqueia sozinho após 5 minutos sem uso.
+          Cofre protegido por senha mestra. O cofre criptografado fica na nuvem e é o mesmo em
+          qualquer navegador com a mesma senha. O cofre bloqueia sozinho após 5 minutos sem uso.
         </p>
       </main>
     </div>
