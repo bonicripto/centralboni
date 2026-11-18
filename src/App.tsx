@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 type Cycle = "monthly" | "yearly";
 
@@ -81,6 +81,296 @@ function formatDate(iso: string): string {
   const parts = iso.split("-");
   if (parts.length !== 3) return iso;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+/* ---------- Muse Tracker — relatórios das Muses (Supabase, aberto, sem login) ---------- */
+// A anon key é pública por desenho: só permite ler e inserir relatórios.
+// Nenhuma senha vai para o Supabase — senhas ficam só no cofre local.
+
+const SUPABASE_URL = "https://rtuaaopxkuwdxonxmwpt.supabase.co";
+const SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
+const REPORT_MAX_CHARS = 20000;
+
+interface TrackerReport {
+  id: string;
+  created_at: string;
+  muse_name: string;
+  content: string;
+}
+
+async function fetchTrackerReports(): Promise<TrackerReport[]> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/reports?select=id,created_at,muse_name,content&order=created_at.desc&limit=100`,
+    {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      },
+    },
+  );
+  if (!res.ok) throw new Error("Falha ao carregar relatórios.");
+  return (await res.json()) as TrackerReport[];
+}
+
+async function postTrackerReport(museName: string, content: string): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/reports`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify({ muse_name: museName, content }),
+  });
+  if (!res.ok) throw new Error("Falha ao enviar o relatório.");
+}
+
+function formatReportDate(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function ReportsView(props: {
+  vaultOpen: boolean;
+  onSaveAccount: (login: string, password: string, notes: string) => void;
+  onGoToVault: () => void;
+}) {
+  const [reports, setReports] = useState<TrackerReport[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [museName, setMuseName] = useState("");
+  const [content, setContent] = useState("");
+  const [sending, setSending] = useState(false);
+  const [registeringId, setRegisteringId] = useState<string | null>(null);
+  const [regLogin, setRegLogin] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const list = await fetchTrackerReports();
+      setReports(list);
+      setError("");
+    } catch {
+      setError("Não consegui carregar os relatórios.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const id = window.setInterval(load, 30000);
+    return () => window.clearInterval(id);
+  }, [load]);
+
+  async function sendReport(e: FormEvent) {
+    e.preventDefault();
+    if (!museName.trim() || !content.trim()) {
+      setError("Preencha o nome da Muse e o relatório.");
+      return;
+    }
+    setSending(true);
+    setError("");
+    try {
+      await postTrackerReport(museName.trim(), content.trim());
+      setContent("");
+      setNotice("Relatório enviado!");
+      window.setTimeout(() => setNotice(""), 4000);
+      load();
+    } catch {
+      setError("Não consegui enviar o relatório. Tente novamente.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function saveFromReport(r: TrackerReport) {
+    if (!regLogin.trim() || !regPassword) return;
+    props.onSaveAccount(
+      regLogin.trim(),
+      regPassword,
+      `Relatório de ${r.muse_name} em ${formatReportDate(r.created_at)}`,
+    );
+    setRegisteringId(null);
+    setRegLogin("");
+    setRegPassword("");
+    setNotice("Conta salva no cofre!");
+    window.setTimeout(() => setNotice(""), 4000);
+  }
+
+  const inputCls =
+    "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900";
+  const isChefe = (name: string) => name.trim().toLowerCase() === "muse";
+
+  return (
+    <div className="min-h-screen bg-slate-100 text-slate-900">
+      <header className="bg-slate-900 text-white">
+        <div className="mx-auto max-w-5xl px-4 py-8">
+          <h1 className="text-3xl font-bold">Relatórios das Muses</h1>
+          <p className="mt-1 text-slate-300">O grupo das Muses — relatórios de contas criadas.</p>
+          <div className="mt-6 flex gap-2">
+            <button
+              type="button"
+              onClick={props.onGoToVault}
+              className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
+            >
+              Minhas Contas
+            </button>
+            <span className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900">
+              Relatórios
+            </span>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-4 py-6">
+        {error && (
+          <p className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-600">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">
+            {notice}
+          </p>
+        )}
+
+        <section className="space-y-3">
+          {loading && <p className="text-center text-sm text-slate-500">Carregando relatórios…</p>}
+          {!loading && reports.length === 0 && (
+            <p className="text-center text-sm text-slate-500">
+              Nenhum relatório ainda — o primeiro aparece aqui.
+            </p>
+          )}
+          {reports.map((r) => (
+            <article key={r.id} className="rounded-2xl bg-white p-5 shadow">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-900">{r.muse_name}</span>
+                {isChefe(r.muse_name) && (
+                  <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-slate-900">
+                    CHEFE
+                  </span>
+                )}
+                <span className="ml-auto text-xs text-slate-500">
+                  {formatReportDate(r.created_at)}
+                </span>
+              </div>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
+                {r.content}
+              </p>
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                {registeringId === r.id ? (
+                  props.vaultOpen ? (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Cadastrar login e senha no cofre
+                      </p>
+                      <input
+                        className={inputCls}
+                        placeholder="Login (e-mail da conta)"
+                        value={regLogin}
+                        onChange={(e) => setRegLogin(e.target.value)}
+                        maxLength={120}
+                      />
+                      <input
+                        className={inputCls}
+                        type="password"
+                        placeholder="Senha"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        autoComplete="new-password"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => saveFromReport(r)}
+                          disabled={!regLogin.trim() || !regPassword}
+                          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                        >
+                          Salvar no cofre
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegisteringId(null);
+                            setRegLogin("");
+                            setRegPassword("");
+                          }}
+                          className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">
+                      Abra o cofre para cadastrar o login e a senha desta conta.
+                    </p>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegisteringId(r.id);
+                      setRegLogin("");
+                      setRegPassword("");
+                    }}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+                  >
+                    Cadastrar login e senha
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </section>
+
+        <form onSubmit={sendReport} className="mt-6 rounded-2xl bg-white p-5 shadow">
+          <h2 className="text-base font-bold">Novo relatório</h2>
+          <div className="mt-3 space-y-3">
+            <input
+              className={inputCls}
+              placeholder="Nome da Muse"
+              value={museName}
+              onChange={(e) => setMuseName(e.target.value)}
+              maxLength={80}
+            />
+            <textarea
+              className={inputCls}
+              placeholder="Relatório…"
+              rows={6}
+              maxLength={REPORT_MAX_CHARS}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+            />
+            <div className="flex items-center gap-3">
+              <span className="flex-1 text-xs text-slate-500">
+                {content.length.toLocaleString("pt-BR")} / 20.000 caracteres
+              </span>
+              <button
+                type="submit"
+                disabled={sending}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {sending ? "Enviando…" : "Enviar relatório"}
+              </button>
+            </div>
+            <p className="text-center text-xs text-slate-500">
+              Aberto, sem login — qualquer Muse do grupo pode postar. Não coloque senhas aqui.
+            </p>
+          </div>
+        </form>
+      </main>
+    </div>
+  );
 }
 
 /* ---------- criptografia do cofre (tudo local, nada vai para servidor) ---------- */
@@ -181,6 +471,7 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [onlySubs, setOnlySubs] = useState(false);
+  const [view, setView] = useState<"contas" | "relatorios">("contas");
 
   useEffect(() => {
     document.title = "Minhas Contas";
@@ -512,6 +803,20 @@ export default function App() {
     cancelForm();
   }
 
+  // Relatório → conta no cofre: basta login e senha (o relatório já conta o resto).
+  function saveAccountFromReport(login: string, password: string, notes: string) {
+    const account: Account = {
+      ...emptyForm,
+      id: uid(),
+      service: "Muse AI",
+      login,
+      password,
+      notes,
+      createdAt: Date.now(),
+    };
+    setAccounts((list) => [account, ...list]);
+  }
+
   function removeAccount(id: string) {
     setAccounts((list) => list.filter((a) => a.id !== id));
     setConfirmDeleteId(null);
@@ -525,6 +830,17 @@ export default function App() {
     "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900";
   const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500";
 
+  // Relatórios ficam fora do cofre: qualquer Muse do grupo lê e posta sem a senha mestra.
+  if (view === "relatorios") {
+    return (
+      <ReportsView
+        vaultOpen={phase === "open"}
+        onSaveAccount={saveAccountFromReport}
+        onGoToVault={() => setView("contas")}
+      />
+    );
+  }
+
   if (phase === "loading") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-100 text-slate-900">
@@ -537,6 +853,18 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
         <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
+          <div className="mb-4 flex gap-2">
+            <span className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">
+              Minhas Contas
+            </span>
+            <button
+              type="button"
+              onClick={() => setView("relatorios")}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+            >
+              Relatórios
+            </button>
+          </div>
           <h1 className="text-2xl font-bold">Minhas Contas</h1>
           <p className="mt-2 text-sm text-slate-600">
             Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela,
@@ -648,6 +976,18 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
         <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow">
+          <div className="mb-4 flex gap-2">
+            <span className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">
+              Minhas Contas
+            </span>
+            <button
+              type="button"
+              onClick={() => setView("relatorios")}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold"
+            >
+              Relatórios
+            </button>
+          </div>
           <h1 className="text-2xl font-bold">Minhas Contas</h1>
           <p className="mt-2 text-sm text-slate-600">
             Cofre trancado. Digite sua senha mestra para abrir suas contas.
@@ -714,6 +1054,18 @@ export default function App() {
               <p className="text-xs uppercase tracking-wide text-slate-400">Custo mensal estimado</p>
               <p className="mt-1 text-2xl font-bold">{brl(monthlyTotal)}</p>
             </div>
+          </div>
+          <div className="mt-6 flex gap-2">
+            <span className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900">
+              Minhas Contas
+            </span>
+            <button
+              type="button"
+              onClick={() => setView("relatorios")}
+              className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
+            >
+              Relatórios
+            </button>
           </div>
         </div>
       </header>
