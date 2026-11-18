@@ -206,17 +206,6 @@ async function pushRemoteVault(vaultId: string, vault: VaultFile, updatedAt: num
   }
 }
 
-function readMeta(): { updatedAt: number } {
-  try {
-    const raw = localStorage.getItem(VAULT_META_KEY);
-    if (!raw) return { updatedAt: 0 };
-    const parsed = JSON.parse(raw) as { updatedAt?: number };
-    return { updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0 };
-  } catch {
-    return { updatedAt: 0 };
-  }
-}
-
 function writeMeta(updatedAt: number) {
   try {
     localStorage.setItem(VAULT_META_KEY, JSON.stringify({ updatedAt }));
@@ -264,8 +253,8 @@ export default function App() {
   // Nuvem: qual cofre é este (ID derivado da senha) e o estado da sincronização.
   const vaultIdRef = useRef<string | null>(null);
   const importedRef = useRef(false);
-  const pushTimerRef = useRef<number | null>(null);
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "ok" | "offline">("idle");
+  const [syncMsg, setSyncMsg] = useState("");
   const [existingPass, setExistingPass] = useState("");
 
   async function pushCurrentVault(vault: VaultFile, updatedAt: number) {
@@ -276,11 +265,31 @@ export default function App() {
     setSyncStatus(ok ? "ok" : "offline");
   }
 
-  function schedulePush(vault: VaultFile, updatedAt: number) {
-    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
-    pushTimerRef.current = window.setTimeout(() => {
-      void pushCurrentVault(vault, updatedAt);
-    }, 800);
+  // Botão "Salvar na nuvem": grava o cofre na nuvem na hora e mostra o resultado.
+  async function handleSyncNow() {
+    if (!keyRef.current || !saltRef.current || !vaultIdRef.current) return;
+    setSyncStatus("syncing");
+    setSyncMsg("");
+    try {
+      const vault = await encryptAccounts(keyRef.current, accounts, saltRef.current);
+      try {
+        localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
+      } catch {
+        // segue: os dados em tela continuam
+      }
+      const now = Date.now();
+      writeMeta(now);
+      const ok = await pushRemoteVault(vaultIdRef.current, vault, now);
+      setSyncStatus(ok ? "ok" : "offline");
+      setSyncMsg(
+        ok
+          ? "Salvo na nuvem."
+          : "Não consegui conectar com a nuvem. Confira a internet e tente de novo.",
+      );
+    } catch {
+      setSyncStatus("offline");
+      setSyncMsg("Não consegui salvar na nuvem. Tente de novo.");
+    }
   }
 
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -328,7 +337,7 @@ export default function App() {
         }
         const now = Date.now();
         writeMeta(now);
-        schedulePush(vault, now);
+        void pushCurrentVault(vault, now);
       })
       .catch(() => {
         // falha ao criptografar; os dados em tela continuam, sem salvar
@@ -428,19 +437,18 @@ export default function App() {
         remote = null;
       }
       const localVault = readVault();
-      const localMeta = readMeta();
-      // Candidatos: o mais novo primeiro. Um backup recém-importado sempre vence.
+      // A nuvem é a verdade compartilhada: se existe um cofre na nuvem, ele vence.
+      // Só usa o cofre deste navegador quando não há nuvem (offline) ou quando
+      // acabou de importar um backup (ação explícita de substituir o cofre).
       const candidates: VaultFile[] = [];
       if (importedRef.current && localVault) {
         candidates.push(localVault);
         if (remote) candidates.push(remote.blob);
-      } else if (remote && localVault) {
-        if (remote.updated_at > localMeta.updatedAt) candidates.push(remote.blob, localVault);
-        else candidates.push(localVault, remote.blob);
-      } else if (localVault) {
-        candidates.push(localVault);
       } else if (remote) {
         candidates.push(remote.blob);
+        if (localVault) candidates.push(localVault);
+      } else if (localVault) {
+        candidates.push(localVault);
       }
       if (candidates.length === 0) {
         setLockError("Nenhum cofre com essa senha. Confira a senha ou crie um cofre novo.");
@@ -494,7 +502,6 @@ export default function App() {
     keyRef.current = null;
     saltRef.current = null;
     vaultIdRef.current = null;
-    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
     setAccounts([]);
     setForm(emptyForm);
     setShowForm(false);
@@ -1002,14 +1009,24 @@ export default function App() {
               {syncStatus === "syncing" && <p className="mt-1 text-xs text-slate-400">Sincronizando com a nuvem...</p>}
               {syncStatus === "ok" && <p className="mt-1 text-xs text-slate-400">Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.</p>}
               {syncStatus === "offline" && <p className="mt-1 text-xs text-amber-300">Sem conexão com a nuvem — salvo só neste navegador por enquanto.</p>}
+              {syncMsg && <p className="mt-1 text-xs text-slate-300">{syncMsg}</p>}
             </div>
-            <button
-              type="button"
-              onClick={lock}
-              className="shrink-0 rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
-            >
-              🔒 Bloquear
-            </button>
+            <div className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSyncNow()}
+                className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-200"
+              >
+                Salvar na nuvem
+              </button>
+              <button
+                type="button"
+                onClick={lock}
+                className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
+              >
+                🔒 Bloquear
+              </button>
+            </div>
           </div>
           <div className="mt-6 grid grid-cols-3 gap-3">
             <div className="rounded-xl bg-slate-800 p-4">
