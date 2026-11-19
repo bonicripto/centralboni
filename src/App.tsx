@@ -189,7 +189,7 @@ async function fetchRemoteVault(vaultId: string): Promise<RemoteVault | null> {
   );
   if (!res.ok) return null;
   const rows = (await res.json()) as RemoteVault[];
-  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+  return Array.isArray(rows) ? (rows[0] ?? null) : null;
 }
 
 async function pushRemoteVault(vaultId: string, vault: VaultFile, updatedAt: number): Promise<boolean> {
