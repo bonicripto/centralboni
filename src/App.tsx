@@ -54,8 +54,7 @@ const VAULT_META_KEY = "minhas-contas-v1-meta";
 // por desenho — ela só permite ler e gravar cofres criptografados. O servidor
 // nunca vê a senha mestra nem as contas.
 const SUPABASE_URL = "https://rtuaaopxkuwdxonxmwpt.supabase.co";
-const SUPABASE_ANON_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
 const VAULT_ID_SALT = "centralboni-vault-id-v1";
 
 const SUGGESTED_CATEGORIES = ["Streaming", "E-mail", "Trabalho", "Finanças", "Assinatura", "Outros"];
@@ -87,6 +86,15 @@ function withProtocol(raw: string): string {
   const t = raw.trim();
   if (!t) return "";
   return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+}
+
+/* O e-mail temporário (tuan89.site) só tem caixa para @tuan89.site e @shoptoolgiare.com.
+   O link ?email= já abre a caixa certa direto, sem precisar digitar o endereço. */
+function tempMailUrl(login: string): string {
+  const email = login.trim().toLowerCase();
+  if (!email) return "";
+  if (!(email.endsWith("@tuan89.site") || email.endsWith("@shoptoolgiare.com"))) return "";
+  return `https://tuan89.site/?email=${encodeURIComponent(email)}`;
 }
 
 function formatDate(iso: string): string {
@@ -123,9 +131,13 @@ function toBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
 }
 
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey("raw", toBytes(new TextEncoder().encode(password)), "PBKDF2", false, [
-    "deriveKey",
-  ]);
+  const base = await crypto.subtle.importKey(
+    "raw",
+    toBytes(new TextEncoder().encode(password)),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", salt: toBytes(salt), iterations: 150000, hash: "SHA-256" },
     base,
@@ -161,9 +173,13 @@ function bufToHex(bytes: Uint8Array): string {
 // ID do cofre na nuvem, derivado só da senha mestra: a mesma senha sempre gera o
 // mesmo ID, em qualquer navegador. Não serve para descriptografar nada.
 async function vaultIdFor(password: string): Promise<string> {
-  const base = await crypto.subtle.importKey("raw", toBytes(new TextEncoder().encode(password)), "PBKDF2", false, [
-    "deriveBits",
-  ]);
+  const base = await crypto.subtle.importKey(
+    "raw",
+    toBytes(new TextEncoder().encode(password)),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
   const bits = await crypto.subtle.deriveBits(
     { name: "PBKDF2", salt: toBytes(new TextEncoder().encode(VAULT_ID_SALT)), iterations: 100000, hash: "SHA-256" },
     base,
@@ -189,7 +205,7 @@ async function fetchRemoteVault(vaultId: string): Promise<RemoteVault | null> {
   );
   if (!res.ok) return null;
   const rows = (await res.json()) as RemoteVault[];
-  return Array.isArray(rows) ? (rows[0] ?? null) : null;
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
 async function pushRemoteVault(vaultId: string, vault: VaultFile, updatedAt: number): Promise<boolean> {
@@ -285,7 +301,11 @@ export default function App() {
       writeMeta(now);
       const ok = await pushRemoteVault(vaultIdRef.current, vault, now);
       setSyncStatus(ok ? "ok" : "offline");
-      setSyncMsg(ok ? "Salvo na nuvem." : "Não consegui conectar com a nuvem. Confira a internet e tente de novo.");
+      setSyncMsg(
+        ok
+          ? "Salvo na nuvem."
+          : "Não consegui conectar com a nuvem. Confira a internet e tente de novo.",
+      );
     } catch {
       setSyncStatus("offline");
       setSyncMsg("Não consegui salvar na nuvem. Tente de novo.");
@@ -593,7 +613,11 @@ export default function App() {
   function parseVaultFile(text: string): VaultFile | null {
     try {
       const parsed = JSON.parse(text) as VaultFile;
-      if (typeof parsed.salt === "string" && typeof parsed.iv === "string" && typeof parsed.ct === "string") {
+      if (
+        typeof parsed.salt === "string" &&
+        typeof parsed.iv === "string" &&
+        typeof parsed.ct === "string"
+      ) {
         return parsed;
       }
       return null;
@@ -709,10 +733,7 @@ export default function App() {
       window.setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1500);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(done)
-        .catch(() => fallbackCopy(text, done));
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
     } else {
       fallbackCopy(text, done);
     }
@@ -767,6 +788,7 @@ export default function App() {
     cancelForm();
   }
 
+
   function removeAccount(id: string) {
     setAccounts((list) => list.filter((a) => a.id !== id));
     setConfirmDeleteId(null);
@@ -778,19 +800,25 @@ export default function App() {
   }
 
   function saveSold(a: Account) {
-    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, sold: true, soldTo: soldToInput.trim() } : x)));
+    setAccounts((list) =>
+      list.map((x) => (x.id === a.id ? { ...x, sold: true, soldTo: soldToInput.trim() } : x)),
+    );
     setSoldFormId(null);
     setSoldToInput("");
   }
 
   function clearSold(a: Account) {
-    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, sold: false, soldTo: "" } : x)));
+    setAccounts((list) =>
+      list.map((x) => (x.id === a.id ? { ...x, sold: false, soldTo: "" } : x)),
+    );
   }
 
   // Marcar como verificado é só um selo, sem pedir nada: salva pelo mesmo
   // auto-save das outras mudanças (o efeito que observa `accounts`).
   function setVerified(a: Account, value: boolean) {
-    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, verified: value } : x)));
+    setAccounts((list) =>
+      list.map((x) => (x.id === a.id ? { ...x, verified: value } : x)),
+    );
   }
 
   function toggleVisible(id: string) {
@@ -814,22 +842,21 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
         <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">
-            Minhas <span className="text-amber-400">Contas</span>
-          </h1>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">Minhas <span className="text-amber-400">Contas</span></h1>
           <p className="mt-2 text-sm text-zinc-400">
-            Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela, ninguém abre o cofre —
-            nem quem pegar seu celular ou computador.
+            Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela,
+            ninguém abre o cofre — nem quem pegar seu celular ou computador.
           </p>
           <p className="mt-2 text-sm font-semibold text-red-400">
-            Atenção: se você esquecer a senha mestra, não há como recuperar. Não existe “esqueci minha senha” aqui.
-            Guarde-a bem.
+            Atenção: se você esquecer a senha mestra, não há como recuperar. Não existe
+            “esqueci minha senha” aqui. Guarde-a bem.
           </p>
           {legacyCount > 0 && (
             <p className="mt-2 text-sm text-zinc-400">
               {legacyCount} {legacyCount === 1 ? "conta" : "contas"} sem proteção
               {legacyCount === 1 ? " encontrada" : " encontradas"} neste navegador —{" "}
-              {legacyCount === 1 ? "ela será" : "elas serão"} criptografadas com a nova senha mestra.
+              {legacyCount === 1 ? "ela será" : "elas serão"} criptografadas com a nova senha
+              mestra.
             </p>
           )}
           <form onSubmit={handleSetup} className="mt-5 space-y-4">
@@ -914,7 +941,8 @@ export default function App() {
             <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-zinc-200">
               <p className="font-semibold">Importar este backup?</p>
               <p className="mt-1 text-zinc-400">
-                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
+                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da
+                senha mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
@@ -935,8 +963,9 @@ export default function App() {
             </div>
           )}
           <p className="mt-4 text-center text-xs text-zinc-500">
-            O cofre criptografado é guardado na nuvem e identificado pela sua senha mestra: qualquer navegador com a
-            mesma senha vê as mesmas contas. O servidor nunca vê sua senha nem suas contas.
+            O cofre criptografado é guardado na nuvem e identificado pela sua senha mestra:
+            qualquer navegador com a mesma senha vê as mesmas contas. O servidor nunca vê sua
+            senha nem suas contas.
           </p>
         </div>
       </div>
@@ -948,10 +977,10 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
         <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">
-            Minhas <span className="text-amber-400">Contas</span>
-          </h1>
-          <p className="mt-2 text-sm text-zinc-400">Cofre trancado. Digite sua senha mestra para abrir suas contas.</p>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">Minhas <span className="text-amber-400">Contas</span></h1>
+          <p className="mt-2 text-sm text-zinc-400">
+            Cofre trancado. Digite sua senha mestra para abrir suas contas.
+          </p>
           <form onSubmit={handleUnlock} className="mt-5 space-y-4">
             <div>
               <label className={labelCls} htmlFor="master-unlock">
@@ -1001,7 +1030,8 @@ export default function App() {
             <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-zinc-200">
               <p className="font-semibold">Importar este backup?</p>
               <p className="mt-1 text-zinc-400">
-                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
+                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da
+                senha mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
@@ -1033,21 +1063,11 @@ export default function App() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
-              <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-zinc-50">
-                Minhas <span className="text-amber-400">Contas</span>
-              </h1>
+              <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-zinc-50">Minhas <span className="text-amber-400">Contas</span></h1>
               <p className="mt-1 text-zinc-400">Seus logins e assinaturas em um só lugar.</p>
               {syncStatus === "syncing" && <p className="mt-1 text-xs text-zinc-400">Sincronizando com a nuvem...</p>}
-              {syncStatus === "ok" && (
-                <p className="mt-1 text-xs text-emerald-300">
-                  Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.
-                </p>
-              )}
-              {syncStatus === "offline" && (
-                <p className="mt-1 text-xs text-amber-300">
-                  Sem conexão com a nuvem — salvo só neste navegador por enquanto.
-                </p>
-              )}
+              {syncStatus === "ok" && <p className="mt-1 text-xs text-emerald-300">Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.</p>}
+              {syncStatus === "offline" && <p className="mt-1 text-xs text-amber-300">Sem conexão com a nuvem — salvo só neste navegador por enquanto.</p>}
               {syncMsg && <p className="mt-1 text-xs text-zinc-300">{syncMsg}</p>}
             </div>
             <div className="flex shrink-0 gap-2">
@@ -1109,7 +1129,11 @@ export default function App() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select className={inputCls} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+          <select
+            className={inputCls}
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
             <option value="all">Todas as categorias</option>
             {categories.map((c) => (
               <option key={c} value={c}>
@@ -1121,9 +1145,7 @@ export default function App() {
             type="button"
             onClick={() => setOnlySubs((v) => !v)}
             className={`shrink-0 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-              onlySubs
-                ? "bg-emerald-500 text-zinc-950"
-                : "border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500"
+              onlySubs ? "bg-emerald-500 text-zinc-950" : "border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500"
             }`}
           >
             Só assinaturas
@@ -1369,16 +1391,20 @@ export default function App() {
                     {a.verified && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-medium text-zinc-950">
                         <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
-                          <path
-                            d="M3 8.5 6.5 12 13 4.5"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
+                          <path d="M3 8.5 6.5 12 13 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                         Verificado
                       </span>
+                    )}
+                    {tempMailUrl(a.login) && (
+                      <a
+                        href={tempMailUrl(a.login)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                      >
+                        Acessar e-mail
+                      </a>
                     )}
                   </div>
                 </div>
@@ -1400,7 +1426,9 @@ export default function App() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-zinc-400">Senha</span>
                     <span className="flex items-center gap-2">
-                      <span className="font-medium">{visiblePasswords[a.id] ? a.password : "••••••••"}</span>
+                      <span className="font-medium">
+                        {visiblePasswords[a.id] ? a.password : "••••••••"}
+                      </span>
                       <button
                         type="button"
                         onClick={() => toggleVisible(a.id)}
@@ -1580,8 +1608,9 @@ export default function App() {
         <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
           <h2 className="text-base font-bold text-zinc-50">Backup do cofre</h2>
           <p className="mt-1 text-sm text-zinc-400">
-            O backup é o cofre criptografado — só abre com a senha mestra. Guarde o arquivo em um lugar seguro para não
-            perder suas contas se trocar de aparelho ou limpar o navegador.
+            O backup é o cofre criptografado — só abre com a senha mestra. Guarde o arquivo em
+            um lugar seguro para não perder suas contas se trocar de aparelho ou limpar o
+            navegador.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -1611,8 +1640,8 @@ export default function App() {
             <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-zinc-200">
               <p className="font-semibold">Importar este backup?</p>
               <p className="mt-1 text-zinc-400">
-                O cofre atual deste navegador será substituído pelo backup. Para abri-lo você vai precisar da senha
-                mestra dele.
+                O cofre atual deste navegador será substituído pelo backup. Para abri-lo você
+                vai precisar da senha mestra dele.
               </p>
               <div className="mt-3 flex gap-2">
                 <button
@@ -1637,8 +1666,8 @@ export default function App() {
         <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
           <h2 className="text-base font-bold text-zinc-50">Trocar senha mestra</h2>
           <p className="mt-1 text-sm text-zinc-400">
-            A senha nova passa a valer na hora. Anote-a em um lugar seguro — sem ela ninguém abre o cofre, nem mesmo com
-            o backup.
+            A senha nova passa a valer na hora. Anote-a em um lugar seguro — sem ela ninguém
+            abre o cofre, nem mesmo com o backup.
           </p>
           <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
             <input
@@ -1670,8 +1699,8 @@ export default function App() {
         </div>
 
         <p className="mt-8 text-center text-xs text-zinc-500">
-          Cofre protegido por senha mestra. O cofre criptografado fica na nuvem e é o mesmo em qualquer navegador com a
-          mesma senha. O cofre bloqueia sozinho após 5 minutos sem uso.
+          Cofre protegido por senha mestra. O cofre criptografado fica na nuvem e é o mesmo em
+          qualquer navegador com a mesma senha. O cofre bloqueia sozinho após 5 minutos sem uso.
         </p>
       </main>
     </div>
