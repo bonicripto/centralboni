@@ -54,7 +54,8 @@ const VAULT_META_KEY = "minhas-contas-v1-meta";
 // por desenho — ela só permite ler e gravar cofres criptografados. O servidor
 // nunca vê a senha mestra nem as contas.
 const SUPABASE_URL = "https://rtuaaopxkuwdxonxmwpt.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
+const SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
 const VAULT_ID_SALT = "centralboni-vault-id-v1";
 
 const SUGGESTED_CATEGORIES = ["Streaming", "E-mail", "Trabalho", "Finanças", "Assinatura", "Outros"];
@@ -114,13 +115,7 @@ function b64ToBuf(b64: string): Uint8Array {
 }
 
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveKey"],
-  );
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" },
     base,
@@ -138,11 +133,7 @@ async function encryptAccounts(key: CryptoKey, accounts: Account[], salt: Uint8A
 }
 
 async function decryptAccounts(key: CryptoKey, vault: VaultFile): Promise<Account[]> {
-  const pt = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: b64ToBuf(vault.iv) },
-    key,
-    b64ToBuf(vault.ct),
-  );
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBuf(vault.iv) }, key, b64ToBuf(vault.ct));
   const parsed: unknown = JSON.parse(new TextDecoder().decode(pt));
   return Array.isArray(parsed) ? (parsed as Account[]) : [];
 }
@@ -156,13 +147,9 @@ function bufToHex(bytes: Uint8Array): string {
 // ID do cofre na nuvem, derivado só da senha mestra: a mesma senha sempre gera o
 // mesmo ID, em qualquer navegador. Não serve para descriptografar nada.
 async function vaultIdFor(password: string): Promise<string> {
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, [
+    "deriveBits",
+  ]);
   const bits = await crypto.subtle.deriveBits(
     { name: "PBKDF2", salt: new TextEncoder().encode(VAULT_ID_SALT), iterations: 100000, hash: "SHA-256" },
     base,
@@ -284,11 +271,7 @@ export default function App() {
       writeMeta(now);
       const ok = await pushRemoteVault(vaultIdRef.current, vault, now);
       setSyncStatus(ok ? "ok" : "offline");
-      setSyncMsg(
-        ok
-          ? "Salvo na nuvem."
-          : "Não consegui conectar com a nuvem. Confira a internet e tente de novo.",
-      );
+      setSyncMsg(ok ? "Salvo na nuvem." : "Não consegui conectar com a nuvem. Confira a internet e tente de novo.");
     } catch {
       setSyncStatus("offline");
       setSyncMsg("Não consegui salvar na nuvem. Tente de novo.");
@@ -596,11 +579,7 @@ export default function App() {
   function parseVaultFile(text: string): VaultFile | null {
     try {
       const parsed = JSON.parse(text) as VaultFile;
-      if (
-        typeof parsed.salt === "string" &&
-        typeof parsed.iv === "string" &&
-        typeof parsed.ct === "string"
-      ) {
+      if (typeof parsed.salt === "string" && typeof parsed.iv === "string" && typeof parsed.ct === "string") {
         return parsed;
       }
       return null;
@@ -716,7 +695,10 @@ export default function App() {
       window.setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1500);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      navigator.clipboard
+        .writeText(text)
+        .then(done)
+        .catch(() => fallbackCopy(text, done));
     } else {
       fallbackCopy(text, done);
     }
@@ -771,7 +753,6 @@ export default function App() {
     cancelForm();
   }
 
-
   function removeAccount(id: string) {
     setAccounts((list) => list.filter((a) => a.id !== id));
     setConfirmDeleteId(null);
@@ -783,25 +764,19 @@ export default function App() {
   }
 
   function saveSold(a: Account) {
-    setAccounts((list) =>
-      list.map((x) => (x.id === a.id ? { ...x, sold: true, soldTo: soldToInput.trim() } : x)),
-    );
+    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, sold: true, soldTo: soldToInput.trim() } : x)));
     setSoldFormId(null);
     setSoldToInput("");
   }
 
   function clearSold(a: Account) {
-    setAccounts((list) =>
-      list.map((x) => (x.id === a.id ? { ...x, sold: false, soldTo: "" } : x)),
-    );
+    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, sold: false, soldTo: "" } : x)));
   }
 
   // Marcar como verificado é só um selo, sem pedir nada: salva pelo mesmo
   // auto-save das outras mudanças (o efeito que observa `accounts`).
   function setVerified(a: Account, value: boolean) {
-    setAccounts((list) =>
-      list.map((x) => (x.id === a.id ? { ...x, verified: value } : x)),
-    );
+    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, verified: value } : x)));
   }
 
   function toggleVisible(id: string) {
@@ -811,3 +786,879 @@ export default function App() {
   const inputCls =
     "w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400";
   const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-400";
+  if (phase === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-100">
+        <p className="text-sm text-zinc-400">Carregando...</p>
+      </div>
+    );
+  }
+
+  if (phase === "setup") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+        <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">
+            Minhas <span className="text-amber-400">Contas</span>
+          </h1>
+          <p className="mt-2 text-sm text-zinc-400">
+            Crie uma <strong>senha mestra</strong>. Ela protege todas as suas contas: sem ela, ninguém abre o cofre —
+            nem quem pegar seu celular ou computador.
+          </p>
+          <p className="mt-2 text-sm font-semibold text-red-400">
+            Atenção: se você esquecer a senha mestra, não há como recuperar. Não existe “esqueci minha senha” aqui.
+            Guarde-a bem.
+          </p>
+          {legacyCount > 0 && (
+            <p className="mt-2 text-sm text-zinc-400">
+              {legacyCount} {legacyCount === 1 ? "conta" : "contas"} sem proteção
+              {legacyCount === 1 ? " encontrada" : " encontradas"} neste navegador —{" "}
+              {legacyCount === 1 ? "ela será" : "elas serão"} criptografadas com a nova senha mestra.
+            </p>
+          )}
+          <form onSubmit={handleSetup} className="mt-5 space-y-4">
+            <div>
+              <label className={labelCls} htmlFor="master-new">
+                Senha mestra (mínimo 8 caracteres)
+              </label>
+              <input
+                id="master-new"
+                className={inputCls}
+                type="password"
+                value={masterPass}
+                onChange={(e) => setMasterPass(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="master-confirm">
+                Confirme a senha mestra
+              </label>
+              <input
+                id="master-confirm"
+                className={inputCls}
+                type="password"
+                value={masterConfirm}
+                onChange={(e) => setMasterConfirm(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            {lockError && <p className="text-sm font-semibold text-red-400">{lockError}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+            >
+              {busy ? "Criando cofre..." : "Criar cofre protegido"}
+            </button>
+          </form>
+          <div className="mt-4 border-t border-zinc-800 pt-4 text-center">
+            <p className="text-xs text-zinc-400">Já tem um cofre com uma senha mestra?</p>
+            <form onSubmit={(e) => void handleUnlock(e, existingPass)} className="mt-2 space-y-2">
+              <input
+                className={inputCls}
+                type="password"
+                value={existingPass}
+                onChange={(e) => setExistingPass(e.target.value)}
+                placeholder="Digite a senha mestra do cofre"
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500 disabled:opacity-50"
+              >
+                {busy ? "Abrindo cofre..." : "Abrir meu cofre"}
+              </button>
+            </form>
+            {lockError && <p className="mt-2 text-sm font-semibold text-red-400">{lockError}</p>}
+          </div>
+          <div className="mt-4 border-t border-zinc-800 pt-4 text-center">
+            <p className="text-xs text-zinc-400">Já tem um backup do cofre?</p>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current && fileInputRef.current.click()}
+              className="mt-2 rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+            >
+              Importar backup
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => handleImportFile(e.target.files ? e.target.files[0] : undefined)}
+            />
+            {importError && <p className="mt-2 text-sm font-semibold text-red-400">{importError}</p>}
+          </div>
+          {importCandidate && (
+            <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-zinc-200">
+              <p className="font-semibold">Importar este backup?</p>
+              <p className="mt-1 text-zinc-400">
+                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={confirmImport}
+                  className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                >
+                  Sim, importar
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelImport}
+                  className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+          <p className="mt-4 text-center text-xs text-zinc-500">
+            O cofre criptografado é guardado na nuvem e identificado pela sua senha mestra: qualquer navegador com a
+            mesma senha vê as mesmas contas. O servidor nunca vê sua senha nem suas contas.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "locked") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+        <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">
+            Minhas <span className="text-amber-400">Contas</span>
+          </h1>
+          <p className="mt-2 text-sm text-zinc-400">Cofre trancado. Digite sua senha mestra para abrir suas contas.</p>
+          <form onSubmit={handleUnlock} className="mt-5 space-y-4">
+            <div>
+              <label className={labelCls} htmlFor="master-unlock">
+                Senha mestra
+              </label>
+              <input
+                id="master-unlock"
+                className={inputCls}
+                type="password"
+                value={masterPass}
+                onChange={(e) => setMasterPass(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </div>
+            {lockError && <p className="text-sm font-semibold text-red-400">{lockError}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+            >
+              {busy ? "Abrindo..." : "Abrir cofre"}
+            </button>
+          </form>
+          <p className="mt-4 text-center text-xs text-zinc-500">
+            Sem a senha mestra ninguém abre — nem quem estiver com seu aparelho na mão.
+          </p>
+          <div className="mt-4 border-t border-zinc-800 pt-4 text-center">
+            <p className="text-xs text-zinc-400">Tem um backup do cofre?</p>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current && fileInputRef.current.click()}
+              className="mt-2 rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+            >
+              Importar backup
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => handleImportFile(e.target.files ? e.target.files[0] : undefined)}
+            />
+            {importError && <p className="mt-2 text-sm font-semibold text-red-400">{importError}</p>}
+          </div>
+          {importCandidate && (
+            <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-zinc-200">
+              <p className="font-semibold">Importar este backup?</p>
+              <p className="mt-1 text-zinc-400">
+                O backup vai virar o cofre deste navegador. Para abri-lo você vai precisar da senha mestra dele.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={confirmImport}
+                  className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                >
+                  Sim, importar
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelImport}
+                  className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+      <header className="border-b border-amber-400/20 bg-zinc-950 text-zinc-100">
+        <div className="mx-auto max-w-5xl px-4 py-8">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
+              <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-zinc-50">
+                Minhas <span className="text-amber-400">Contas</span>
+              </h1>
+              <p className="mt-1 text-zinc-400">Seus logins e assinaturas em um só lugar.</p>
+              {syncStatus === "syncing" && <p className="mt-1 text-xs text-zinc-400">Sincronizando com a nuvem...</p>}
+              {syncStatus === "ok" && (
+                <p className="mt-1 text-xs text-emerald-300">
+                  Sincronizado com a nuvem — o mesmo cofre em qualquer navegador com a mesma senha.
+                </p>
+              )}
+              {syncStatus === "offline" && (
+                <p className="mt-1 text-xs text-amber-300">
+                  Sem conexão com a nuvem — salvo só neste navegador por enquanto.
+                </p>
+              )}
+              {syncMsg && <p className="mt-1 text-xs text-zinc-300">{syncMsg}</p>}
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <a
+                href="http://tuan89.site"
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-100 transition-colors hover:border-amber-400/60 hover:text-amber-300"
+              >
+                Abrir e-mail
+              </a>
+              <button
+                type="button"
+                onClick={() => void handleSyncNow()}
+                className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+              >
+                Salvar na nuvem
+              </button>
+              <button
+                type="button"
+                onClick={lock}
+                className="rounded-lg bg-zinc-800 px-4 py-2 text-sm font-semibold text-zinc-100 transition-colors hover:bg-zinc-700"
+              >
+                🔒 Bloquear
+              </button>
+            </div>
+          </div>
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
+              <p className="text-xs uppercase tracking-wide text-zinc-400">Contas</p>
+              <p className="mt-1 text-2xl font-bold text-zinc-50">{accounts.length}</p>
+            </div>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
+              <p className="text-xs uppercase tracking-wide text-zinc-400">Assinaturas</p>
+              <p className="mt-1 text-2xl font-bold text-zinc-50">{subCount}</p>
+            </div>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
+              <p className="text-xs uppercase tracking-wide text-zinc-400">Vendidas</p>
+              <p className="mt-1 text-2xl font-bold text-zinc-50">{soldCount}</p>
+            </div>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
+              <p className="text-xs uppercase tracking-wide text-zinc-400">Verificadas</p>
+              <p className="mt-1 text-2xl font-bold text-zinc-50">{verifiedCount}</p>
+            </div>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
+              <p className="text-xs uppercase tracking-wide text-zinc-400">Custo mensal estimado</p>
+              <p className="mt-1 text-2xl font-bold text-zinc-50">{brl(monthlyTotal)}</p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <input
+            className={inputCls}
+            type="search"
+            placeholder="Buscar por serviço, login ou uso..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select className={inputCls} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+            <option value="all">Todas as categorias</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setOnlySubs((v) => !v)}
+            className={`shrink-0 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+              onlySubs
+                ? "bg-emerald-500 text-zinc-950"
+                : "border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500"
+            }`}
+          >
+            Só assinaturas
+          </button>
+          <button
+            type="button"
+            onClick={startNew}
+            className="shrink-0 rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+          >
+            + Nova conta
+          </button>
+        </div>
+
+        {showForm && (
+          <form onSubmit={submitForm} className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
+            <h2 className="text-lg font-bold text-zinc-50">{editingId ? "Editar conta" : "Nova conta"}</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelCls} htmlFor="f-service">
+                  Título (opcional)
+                </label>
+                <input
+                  id="f-service"
+                  className={inputCls}
+                  value={form.service}
+                  onChange={(e) => set("service", e.target.value)}
+                  placeholder="Ex.: Netflix, Google Drive, Muse"
+                />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="f-login">
+                  E-mail / login *
+                </label>
+                <input
+                  id="f-login"
+                  className={inputCls}
+                  value={form.login}
+                  onChange={(e) => set("login", e.target.value)}
+                  placeholder="Ex.: voce@email.com"
+                  required
+                />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="f-password">
+                  Senha *
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="f-password"
+                    className={inputCls}
+                    type={showPassword ? "text" : "password"}
+                    value={form.password}
+                    onChange={(e) => set("password", e.target.value)}
+                    placeholder="Sua senha"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-200 transition-colors hover:border-zinc-500"
+                  >
+                    {showPassword ? "Ocultar" : "Mostrar"}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="f-url">
+                  Link de acesso
+                </label>
+                <input
+                  id="f-url"
+                  className={inputCls}
+                  value={form.url}
+                  onChange={(e) => set("url", e.target.value)}
+                  placeholder="Ex.: https://conta.exemplo.com"
+                />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="f-purpose">
+                  Para que serve
+                </label>
+                <input
+                  id="f-purpose"
+                  className={inputCls}
+                  value={form.purpose}
+                  onChange={(e) => set("purpose", e.target.value)}
+                  placeholder="Ex.: streaming da família"
+                />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="f-category">
+                  Categoria
+                </label>
+                <input
+                  id="f-category"
+                  className={inputCls}
+                  list="categorias"
+                  value={form.category}
+                  onChange={(e) => set("category", e.target.value)}
+                  placeholder="Ex.: Streaming"
+                />
+                <datalist id="categorias">
+                  {SUGGESTED_CATEGORIES.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                  {categories.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="sm:col-span-2">
+                <label className={labelCls} htmlFor="f-notes">
+                  Observações
+                </label>
+                <textarea
+                  id="f-notes"
+                  className={inputCls}
+                  rows={2}
+                  value={form.notes}
+                  onChange={(e) => set("notes", e.target.value)}
+                  placeholder="Qualquer detalhe útil sobre essa conta"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={form.isSubscription}
+                  onChange={(e) => set("isSubscription", e.target.checked)}
+                  className="h-4 w-4 accent-amber-400"
+                />
+                É uma assinatura paga
+              </label>
+              {form.isSubscription && (
+                <>
+                  <div>
+                    <label className={labelCls} htmlFor="f-plan">
+                      Plano
+                    </label>
+                    <input
+                      id="f-plan"
+                      className={inputCls}
+                      value={form.plan}
+                      onChange={(e) => set("plan", e.target.value)}
+                      placeholder="Ex.: Premium, Família"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls} htmlFor="f-price">
+                      Preço
+                    </label>
+                    <input
+                      id="f-price"
+                      className={inputCls}
+                      inputMode="decimal"
+                      value={form.price}
+                      onChange={(e) => set("price", e.target.value)}
+                      placeholder="Ex.: 19,90"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls} htmlFor="f-cycle">
+                      Cobrança
+                    </label>
+                    <select
+                      id="f-cycle"
+                      className={inputCls}
+                      value={form.cycle}
+                      onChange={(e) => set("cycle", e.target.value as Cycle)}
+                    >
+                      <option value="monthly">Mensal</option>
+                      <option value="yearly">Anual</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelCls} htmlFor="f-renewal">
+                      Renovação
+                    </label>
+                    <input
+                      id="f-renewal"
+                      className={inputCls}
+                      type="date"
+                      value={form.renewal}
+                      onChange={(e) => set("renewal", e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="mt-5 flex gap-3">
+              <button
+                type="submit"
+                className="rounded-lg bg-amber-400 px-5 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+              >
+                {editingId ? "Salvar alterações" : "Adicionar conta"}
+              </button>
+              <button
+                type="button"
+                onClick={cancelForm}
+                className="rounded-lg border border-zinc-700 bg-transparent px-5 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        )}
+
+        {filtered.length === 0 ? (
+          <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900 p-8 text-center shadow">
+            <p className="text-lg font-semibold text-zinc-50">
+              {accounts.length === 0 ? "Nenhuma conta cadastrada ainda." : "Nada encontrado com esses filtros."}
+            </p>
+            <p className="mt-1 text-sm text-zinc-400">
+              {accounts.length === 0
+                ? "Clique em Nova conta para adicionar a primeira."
+                : "Tente outra busca ou limpe os filtros."}
+            </p>
+          </div>
+        ) : (
+          <div className="mt-6 space-y-3">
+            {filtered.map((a) => (
+              <article key={a.id} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-bold text-zinc-50">{a.service.trim() || a.login}</h2>
+                    {a.purpose && <p className="text-sm text-zinc-400">{a.purpose}</p>}
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {a.category && (
+                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-300">
+                        {a.category}
+                      </span>
+                    )}
+                    {a.isSubscription && (
+                      <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                        Assinatura
+                      </span>
+                    )}
+                    {a.sold && (
+                      <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-zinc-950">
+                        Vendida
+                      </span>
+                    )}
+                    {a.verified && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-medium text-zinc-950">
+                        <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
+                          <path
+                            d="M3 8.5 6.5 12 13 4.5"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        Verificado
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-2 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400">Login</span>
+                    <span className="flex items-center gap-2">
+                      <span className="break-all font-medium">{a.login}</span>
+                      <button
+                        type="button"
+                        onClick={() => copyText(`login-${a.id}`, a.login)}
+                        className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 transition-colors hover:border-zinc-500"
+                      >
+                        {copiedKey === `login-${a.id}` ? "Copiado!" : "Copiar"}
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400">Senha</span>
+                    <span className="flex items-center gap-2">
+                      <span className="font-medium">{visiblePasswords[a.id] ? a.password : "••••••••"}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleVisible(a.id)}
+                        className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 transition-colors hover:border-zinc-500"
+                      >
+                        {visiblePasswords[a.id] ? "Ocultar" : "Mostrar"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(`pass-${a.id}`, a.password)}
+                        className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 transition-colors hover:border-zinc-500"
+                      >
+                        {copiedKey === `pass-${a.id}` ? "Copiado!" : "Copiar"}
+                      </button>
+                    </span>
+                  </div>
+                  {a.url && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">Acesso</span>
+                      <a
+                        href={withProtocol(a.url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded bg-amber-400 px-3 py-1 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                      >
+                        Acessar
+                      </a>
+                    </div>
+                  )}
+                  {a.sold && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">Vendida para</span>
+                      <span className="break-all font-medium">{a.soldTo || "—"}</span>
+                    </div>
+                  )}
+                  {a.isSubscription && (
+                    <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm">
+                      <p>
+                        <span className="text-zinc-400">Plano: </span>
+                        <span className="font-medium">{a.plan || "—"}</span>
+                      </p>
+                      <p>
+                        <span className="text-zinc-400">Preço: </span>
+                        <span className="font-medium">
+                          {a.price ? brl(parseFloat(a.price.replace(",", ".")) || 0) : "—"}
+                          {a.price ? (a.cycle === "yearly" ? " / ano" : " / mês") : ""}
+                        </span>
+                      </p>
+                      <p>
+                        <span className="text-zinc-400">Renovação: </span>
+                        <span className="font-medium">{formatDate(a.renewal)}</span>
+                      </p>
+                    </div>
+                  )}
+                  {a.notes && <p className="text-zinc-400">{a.notes}</p>}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-800 pt-4">
+                  {confirmDeleteId === a.id ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => removeAccount(a.id)}
+                        className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white"
+                      >
+                        Confirmar exclusão
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 transition-colors hover:border-zinc-500"
+                      >
+                        Cancelar
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {a.sold ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openSoldForm(a)}
+                            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                          >
+                            Alterar venda
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => clearSold(a)}
+                            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                          >
+                            Desfazer venda
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openSoldForm(a)}
+                          className="rounded-lg border border-emerald-500/60 px-3 py-1.5 text-sm font-semibold text-emerald-300 transition-colors hover:border-emerald-400"
+                        >
+                          Marcar como vendida
+                        </button>
+                      )}
+                      {a.verified ? (
+                        <button
+                          type="button"
+                          onClick={() => setVerified(a, false)}
+                          className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                        >
+                          Desfazer verificação
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setVerified(a, true)}
+                          className="rounded-lg border border-amber-400/60 px-3 py-1.5 text-sm font-semibold text-amber-300 transition-colors hover:border-amber-400"
+                        >
+                          Marcar como verificado
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => startEdit(a)}
+                        className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(a.id)}
+                        className="rounded-lg border border-red-500/40 px-3 py-1.5 text-sm font-semibold text-red-400 transition-colors hover:border-red-400/70"
+                      >
+                        Excluir
+                      </button>
+                    </>
+                  )}
+                </div>
+                {soldFormId === a.id && (
+                  <div className="mt-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3">
+                    <label className={labelCls} htmlFor={`soldto-${a.id}`}>
+                      WhatsApp de quem comprou
+                    </label>
+                    <input
+                      id={`soldto-${a.id}`}
+                      className={inputCls}
+                      value={soldToInput}
+                      onChange={(e) => setSoldToInput(e.target.value)}
+                      placeholder="Ex.: 77 98118-4371"
+                      inputMode="tel"
+                    />
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => saveSold(a)}
+                        className="rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-400"
+                      >
+                        Salvar venda
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSoldFormId(null);
+                          setSoldToInput("");
+                        }}
+                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-200 transition-colors hover:border-zinc-500"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
+          <h2 className="text-base font-bold text-zinc-50">Backup do cofre</h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            O backup é o cofre criptografado — só abre com a senha mestra. Guarde o arquivo em um lugar seguro para não
+            perder suas contas se trocar de aparelho ou limpar o navegador.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={exportBackup}
+              className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+            >
+              Exportar backup
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current && fileInputRef.current.click()}
+              className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+            >
+              Importar backup
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => handleImportFile(e.target.files ? e.target.files[0] : undefined)}
+            />
+          </div>
+          {importError && <p className="mt-2 text-sm font-semibold text-red-400">{importError}</p>}
+          {importCandidate && (
+            <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-zinc-200">
+              <p className="font-semibold">Importar este backup?</p>
+              <p className="mt-1 text-zinc-400">
+                O cofre atual deste navegador será substituído pelo backup. Para abri-lo você vai precisar da senha
+                mestra dele.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={confirmImport}
+                  className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                >
+                  Sim, importar
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelImport}
+                  className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
+          <h2 className="text-base font-bold text-zinc-50">Trocar senha mestra</h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            A senha nova passa a valer na hora. Anote-a em um lugar seguro — sem ela ninguém abre o cofre, nem mesmo com
+            o backup.
+          </p>
+          <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
+            <input
+              type="password"
+              value={newMasterPass}
+              onChange={(e) => setNewMasterPass(e.target.value)}
+              placeholder="Senha nova (mínimo 8 caracteres)"
+              autoComplete="new-password"
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
+            />
+            <input
+              type="password"
+              value={newMasterConfirm}
+              onChange={(e) => setNewMasterConfirm(e.target.value)}
+              placeholder="Repita a senha nova"
+              autoComplete="new-password"
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
+            />
+            <button
+              type="submit"
+              disabled={changingPass}
+              className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+            >
+              {changingPass ? "Trocando..." : "Trocar senha"}
+            </button>
+          </form>
+          {changePassError && <p className="mt-2 text-sm font-semibold text-red-400">{changePassError}</p>}
+          {changePassMsg && <p className="mt-2 text-sm font-semibold text-emerald-400">{changePassMsg}</p>}
+        </div>
+
+        <p className="mt-8 text-center text-xs text-zinc-500">
+          Cofre protegido por senha mestra. O cofre criptografado fica na nuvem e é o mesmo em qualquer navegador com a
+          mesma senha. O cofre bloqueia sozinho após 5 minutos sem uso.
+        </p>
+      </main>
+    </div>
+  );
+}
