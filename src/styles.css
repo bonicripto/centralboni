@@ -9,7 +9,7 @@
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+/* Mobile: impede rolagem horizontal causada por qualquer conteúdo largo. */ html, body {   overflow-x: clip; }  @custom-variant dark (&:is(.dark *));
 
 /*
  * Design system definition.
