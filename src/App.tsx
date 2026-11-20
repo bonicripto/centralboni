@@ -826,12 +826,12 @@ export default function App() {
   }
 
   const inputCls =
-    "w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400";
+    "w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-base text-zinc-100 sm:text-sm outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400";
   const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-400";
 
   if (phase === "loading") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-100">
+      <div className="flex min-h-dvh items-center justify-center bg-zinc-950 text-zinc-100">
         <p className="text-sm text-zinc-400">Carregando...</p>
       </div>
     );
@@ -839,7 +839,7 @@ export default function App() {
 
   if (phase === "setup") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+      <div className="flex min-h-dvh items-center justify-center bg-zinc-950 px-4 text-zinc-100">
         <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">Minhas <span className="text-amber-400">Contas</span></h1>
@@ -974,7 +974,7 @@ export default function App() {
 
   if (phase === "locked") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+      <div className="flex min-h-dvh items-center justify-center bg-zinc-950 px-4 text-zinc-100">
         <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-zinc-50">Minhas <span className="text-amber-400">Contas</span></h1>
@@ -1057,10 +1057,10 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
       <header className="border-b border-amber-400/20 bg-zinc-950 text-zinc-100">
-        <div className="mx-auto max-w-5xl px-4 py-8">
-          <div className="flex items-start justify-between gap-3">
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Cofre protegido</p>
               <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-zinc-50">Minhas <span className="text-amber-400">Contas</span></h1>
@@ -1070,7 +1070,7 @@ export default function App() {
               {syncStatus === "offline" && <p className="mt-1 text-xs text-amber-300">Sem conexão com a nuvem — salvo só neste navegador por enquanto.</p>}
               {syncMsg && <p className="mt-1 text-xs text-zinc-300">{syncMsg}</p>}
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex flex-wrap gap-2 sm:shrink-0">
               <a
                 href="http://tuan89.site"
                 target="_blank"
@@ -1114,7 +1114,7 @@ export default function App() {
             </div>
             <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
               <p className="text-xs uppercase tracking-wide text-zinc-400">Custo mensal estimado</p>
-              <p className="mt-1 text-2xl font-bold text-zinc-50">{brl(monthlyTotal)}</p>
+              <p className="mt-1 text-xl font-bold text-zinc-50 sm:text-2xl">{brl(monthlyTotal)}</p>
             </div>
           </div>
         </div>
@@ -1369,27 +1369,27 @@ export default function App() {
               <article key={a.id} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h2 className="text-lg font-bold text-zinc-50">{a.service.trim() || a.login}</h2>
+                    <h2 className="break-all text-lg font-bold text-zinc-50">{a.service.trim() || a.login}</h2>
                     {a.purpose && <p className="text-sm text-zinc-400">{a.purpose}</p>}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     {a.category && (
-                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-300">
+                      <span className="rounded-full bg-zinc-800 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-300">
                         {a.category}
                       </span>
                     )}
                     {a.isSubscription && (
-                      <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                      <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-emerald-300">
                         Assinatura
                       </span>
                     )}
                     {a.sold && (
-                      <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-zinc-950">
+                      <span className="rounded-full bg-emerald-500 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
                         Vendida
                       </span>
                     )}
                     {a.verified && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-medium text-zinc-950">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
                         <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
                           <path d="M3 8.5 6.5 12 13 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
@@ -1401,7 +1401,7 @@ export default function App() {
                         href={tempMailUrl(a.login)}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                        className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs sm:py-1 font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
                       >
                         Acessar e-mail
                       </a>
@@ -1411,35 +1411,35 @@ export default function App() {
 
                 <div className="mt-4 space-y-2 text-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-zinc-400">Login</span>
-                    <span className="flex items-center gap-2">
+                    <span className="shrink-0 text-zinc-400">Login</span>
+                    <span className="flex min-w-0 items-center gap-2 break-all">
                       <span className="break-all font-medium">{a.login}</span>
                       <button
                         type="button"
                         onClick={() => copyText(`login-${a.id}`, a.login)}
-                        className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 transition-colors hover:border-zinc-500"
+                        className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
                       >
                         {copiedKey === `login-${a.id}` ? "Copiado!" : "Copiar"}
                       </button>
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-zinc-400">Senha</span>
-                    <span className="flex items-center gap-2">
+                    <span className="shrink-0 text-zinc-400">Senha</span>
+                    <span className="flex min-w-0 items-center gap-2 break-all">
                       <span className="font-medium">
                         {visiblePasswords[a.id] ? a.password : "••••••••"}
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleVisible(a.id)}
-                        className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 transition-colors hover:border-zinc-500"
+                        className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
                       >
                         {visiblePasswords[a.id] ? "Ocultar" : "Mostrar"}
                       </button>
                       <button
                         type="button"
                         onClick={() => copyText(`pass-${a.id}`, a.password)}
-                        className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 transition-colors hover:border-zinc-500"
+                        className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
                       >
                         {copiedKey === `pass-${a.id}` ? "Copiado!" : "Copiar"}
                       </button>
@@ -1452,7 +1452,7 @@ export default function App() {
                         href={withProtocol(a.url)}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded bg-amber-400 px-3 py-1 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                        className="rounded bg-amber-400 px-3 py-1.5 text-xs sm:py-1 font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
                       >
                         Acessar
                       </a>
@@ -1465,7 +1465,7 @@ export default function App() {
                     </div>
                   )}
                   {a.isSubscription && (
-                    <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm">
+                    <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm break-words">
                       <p>
                         <span className="text-zinc-400">Plano: </span>
                         <span className="font-medium">{a.plan || "—"}</span>
@@ -1483,7 +1483,7 @@ export default function App() {
                       </p>
                     </div>
                   )}
-                  {a.notes && <p className="text-zinc-400">{a.notes}</p>}
+                  {a.notes && <p className="break-words text-zinc-400">{a.notes}</p>}
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-800 pt-4">
@@ -1676,7 +1676,7 @@ export default function App() {
               onChange={(e) => setNewMasterPass(e.target.value)}
               placeholder="Senha nova (mínimo 8 caracteres)"
               autoComplete="new-password"
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-base text-zinc-100 sm:text-sm outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
             />
             <input
               type="password"
@@ -1684,7 +1684,7 @@ export default function App() {
               onChange={(e) => setNewMasterConfirm(e.target.value)}
               placeholder="Repita a senha nova"
               autoComplete="new-password"
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-base text-zinc-100 sm:text-sm outline-none placeholder:text-zinc-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
             />
             <button
               type="submit"
