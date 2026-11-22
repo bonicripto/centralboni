@@ -20,6 +20,10 @@ interface Account {
   sold?: boolean;
   soldTo?: string;
   verified?: boolean;
+  // Quando a conta foi fixada no topo (milissegundos). Sem valor = não fixada.
+  // Fica dentro do cofre criptografado, então a fixação sincroniza na nuvem
+  // junto com as contas e vale em qualquer navegador com a mesma senha mestra.
+  pinnedAt?: number;
 }
 
 interface FormState {
@@ -102,6 +106,31 @@ function formatDate(iso: string): string {
   const parts = iso.split("-");
   if (parts.length !== 3) return iso;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+// Ordem da lista: contas fixadas primeiro, na ordem em que foram fixadas
+// (a primeira fixada fica no topo, a segunda em segundo lugar, e assim por
+// diante); as demais mantêm a ordem atual. Não altera a lista recebida.
+export function sortAccounts(list: Account[]): Account[] {
+  return [...list]
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => {
+      const px = x.a.pinnedAt ?? Infinity;
+      const py = y.a.pinnedAt ?? Infinity;
+      if (px !== py) return px - py;
+      return x.i - y.i;
+    })
+    .map(({ a }) => a);
+}
+
+// Posição de cada conta fixada no topo (1 = topo), calculada sobre a lista
+// ordenada. Contas não fixadas não aparecem no mapa.
+export function pinnedRanks(list: Account[]): Record<string, number> {
+  const ranks: Record<string, number> = {};
+  sortAccounts(list).forEach((a, i) => {
+    if (a.pinnedAt !== undefined) ranks[a.id] = i + 1;
+  });
+  return ranks;
 }
 
 /* ---------- criptografia do cofre (só o cofre criptografado vai para a nuvem) ---------- */
@@ -694,7 +723,7 @@ export default function App() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return accounts.filter((a) => {
+    const list = accounts.filter((a) => {
       if (onlySubs && !a.isSubscription) return false;
       if (categoryFilter !== "all" && a.category !== categoryFilter) return false;
       if (!q) return true;
@@ -705,7 +734,12 @@ export default function App() {
         (a.soldTo || "").toLowerCase().includes(q)
       );
     });
+    // Fixadas no topo primeiro, na ordem da fixação; as demais como antes.
+    return sortAccounts(list);
   }, [accounts, search, categoryFilter, onlySubs]);
+
+  // Posição de cada conta fixada (1 = topo), para mostrar no selo da conta.
+  const ranks = useMemo(() => pinnedRanks(accounts), [accounts]);
 
   function set(field: keyof FormState, value: string | boolean) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -818,6 +852,25 @@ export default function App() {
   function setVerified(a: Account, value: boolean) {
     setAccounts((list) =>
       list.map((x) => (x.id === a.id ? { ...x, verified: value } : x)),
+    );
+  }
+
+  // Fixar no topo: a primeira fixada fica no topo, a segunda em segundo lugar,
+  // e assim por diante (a ordem é a hora da fixação). Desafixar volta a conta
+  // para a ordem normal. Salva pelo mesmo auto-save das outras mudanças —
+  // vai para a nuvem junto com o cofre, então vale em qualquer navegador.
+  function togglePin(a: Account) {
+    setAccounts((list) =>
+      list.map((x) => {
+        if (x.id !== a.id) return x;
+        if (x.pinnedAt) {
+          // Desafixar: tira o campo em vez de gravar undefined (o tsconfig
+          // usa exactOptionalPropertyTypes).
+          const { pinnedAt: _removed, ...rest } = x;
+          return rest;
+        }
+        return { ...x, pinnedAt: Date.now() };
+      }),
     );
   }
 
@@ -1366,7 +1419,12 @@ export default function App() {
         ) : (
           <div className="mt-6 space-y-3">
             {filtered.map((a) => (
-              <article key={a.id} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow">
+              <article
+                key={a.id}
+                className={`rounded-2xl border p-5 shadow ${
+                  a.pinnedAt ? "border-amber-400/50 bg-zinc-900" : "border-zinc-800 bg-zinc-900"
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="break-all text-lg font-bold text-zinc-50">{a.service.trim() || a.login}</h2>
@@ -1394,6 +1452,11 @@ export default function App() {
                           <path d="M3 8.5 6.5 12 13 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                         Verificado
+                      </span>
+                    )}
+                    {a.pinnedAt !== undefined && (
+                      <span className="rounded-full bg-amber-400 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
+                        📌 Fixada no topo{ranks[a.id] ? ` · #${ranks[a.id]}` : ""}
                       </span>
                     )}
                     {tempMailUrl(a.login) && (
@@ -1549,6 +1612,17 @@ export default function App() {
                           Marcar como verificado
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => togglePin(a)}
+                        className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                          a.pinnedAt
+                            ? "border-amber-400/60 text-amber-300 hover:border-amber-400"
+                            : "border-zinc-700 text-zinc-200 hover:border-zinc-500"
+                        }`}
+                      >
+                        {a.pinnedAt ? "Desafixar" : "📌 Fixar no topo"}
+                      </button>
                       <button
                         type="button"
                         onClick={() => startEdit(a)}
