@@ -20,6 +20,9 @@ interface Account {
   sold?: boolean;
   soldTo?: string;
   verified?: boolean;
+  // Conta de uso próprio do Vítor (aba "Minhas"). Quando marcada, a conta
+  // nunca vai para "Vendidas", mesmo que já tenha sido vendida antes.
+  mine?: boolean;
   // Quando a conta foi fixada no topo (milissegundos). Sem valor = não fixada.
   // Fica dentro do cofre criptografado, então a fixação sincroniza na nuvem
   // junto com as contas e vale em qualquer navegador com a mesma senha mestra.
@@ -131,6 +134,75 @@ export function pinnedRanks(list: Account[]): Record<string, number> {
     if (a.pinnedAt !== undefined) ranks[a.id] = i + 1;
   });
   return ranks;
+}
+
+// As quatro abas do cofre — cada uma é como um banco separado: uma conta só
+// aparece em uma aba por vez, nunca misturada com as outras.
+export type AccountTab = "minhas" | "criadas" | "verificadas" | "vendidas";
+
+export const TABS: { id: AccountTab; label: string }[] = [
+  { id: "vendidas", label: "Vendidas" },
+  { id: "minhas", label: "Minhas" },
+  { id: "criadas", label: "Criadas" },
+  { id: "verificadas", label: "Verificadas" },
+];
+
+// Ciclo de vida da conta: uso próprio vence a venda (marcada como minha, ela
+// não vai para "Vendidas"); vendida vence a verificação; verificada vence a
+// criação. Conta nova, sem nenhum marcador, cai em "Criadas". Uma conta
+// vendida sempre carrega o selo de verificada junto (a venda verifica —
+// não existe venda sem verificação), então "vendidas" implica verificada.
+export function accountTab(a: Account): AccountTab {
+  if (a.mine) return "minhas";
+  if (a.sold) return "vendidas";
+  if (a.verified) return "verificadas";
+  return "criadas";
+}
+
+// Fluxo travado das contas (decisão do Vítor): Criadas → Verificadas →
+// Minhas OU Vendidas, com dois atalhos direto de Criadas: vender e pegar
+// para si — os dois verificam a conta junto (não existe venda nem conta
+// minha sem verificação). A verificação é só de ida: não há como
+// desverificar; voltar só acontece desfazendo a última decisão (desmarcar
+// como minha / desfazer venda), e a conta volta para Verificadas.
+export type AccountAction = "verify" | "sell" | "take" | "untake" | "unsell" | "editSale";
+
+export function tabActions(tab: AccountTab): AccountAction[] {
+  switch (tab) {
+    case "criadas":
+      return ["verify", "sell", "take"];
+    case "verificadas":
+      return ["take", "sell"];
+    case "minhas":
+      return ["untake"];
+    case "vendidas":
+      return ["unsell", "editSale"];
+  }
+}
+
+// Vender sempre verifica junto: não existe venda sem verificação. Vender
+// também tira a conta de "Minhas".
+export function sellAccount(a: Account, soldTo: string): Account {
+  const { mine: _removed, ...rest } = a;
+  return { ...rest, sold: true, soldTo, verified: true };
+}
+
+// Pegar para mim: vai para "Minhas" e desfaz a venda, se houver. Pegar
+// para si também verifica junto (igual à venda): não existe conta minha
+// sem verificação.
+export function takeAccount(a: Account): Account {
+  return { ...a, mine: true, sold: false, soldTo: "", verified: true };
+}
+
+// Desmarcar como minha: volta para "Verificadas" (a verificação continua).
+export function untakeAccount(a: Account): Account {
+  const { mine: _removed, ...rest } = a;
+  return rest;
+}
+
+// Desfazer venda: volta para "Verificadas" (a verificação continua).
+export function unsellAccount(a: Account): Account {
+  return { ...a, sold: false, soldTo: "" };
 }
 
 /* ---------- criptografia do cofre (só o cofre criptografado vai para a nuvem) ---------- */
@@ -353,6 +425,8 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [onlySubs, setOnlySubs] = useState(false);
+  // Aba inicial: "Verificadas" (decisão do Vítor, 24/11).
+  const [activeTab, setActiveTab] = useState<AccountTab>("verificadas");
 
   useEffect(() => {
     document.title = "Minhas Contas";
@@ -721,9 +795,23 @@ export default function App() {
 
   const verifiedCount = useMemo(() => accounts.filter((a) => a.verified).length, [accounts]);
 
+  const tabCounts = useMemo(() => {
+    const counts: Record<AccountTab, number> = { minhas: 0, criadas: 0, verificadas: 0, vendidas: 0 };
+    accounts.forEach((a) => {
+      counts[accountTab(a)] += 1;
+    });
+    return counts;
+  }, [accounts]);
+
+  // Contas da aba ativa, antes da busca e dos outros filtros.
+  const tabList = useMemo(
+    () => accounts.filter((a) => accountTab(a) === activeTab),
+    [accounts, activeTab],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = accounts.filter((a) => {
+    const list = tabList.filter((a) => {
       if (onlySubs && !a.isSubscription) return false;
       if (categoryFilter !== "all" && a.category !== categoryFilter) return false;
       if (!q) return true;
@@ -735,11 +823,13 @@ export default function App() {
       );
     });
     // Fixadas no topo primeiro, na ordem da fixação; as demais como antes.
+    // A fixação vale dentro da aba: só as contas da aba ativa entram aqui.
     return sortAccounts(list);
-  }, [accounts, search, categoryFilter, onlySubs]);
+  }, [tabList, search, categoryFilter, onlySubs]);
 
-  // Posição de cada conta fixada (1 = topo), para mostrar no selo da conta.
-  const ranks = useMemo(() => pinnedRanks(accounts), [accounts]);
+  // Posição de cada conta fixada (1 = topo), calculada dentro da aba ativa,
+  // para mostrar no selo da conta. Fixados de outras abas não entram.
+  const ranks = useMemo(() => pinnedRanks(filtered), [filtered]);
 
   function set(field: keyof FormState, value: string | boolean) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -818,6 +908,8 @@ export default function App() {
     } else {
       const account: Account = { ...form, id: uid(), createdAt: Date.now() };
       setAccounts((list) => [account, ...list]);
+      // Conta nova cai na aba "Criadas": abre a aba para ela aparecer na hora.
+      setActiveTab("criadas");
     }
     cancelForm();
   }
@@ -835,16 +927,14 @@ export default function App() {
 
   function saveSold(a: Account) {
     setAccounts((list) =>
-      list.map((x) => (x.id === a.id ? { ...x, sold: true, soldTo: soldToInput.trim() } : x)),
+      list.map((x) => (x.id === a.id ? sellAccount(x, soldToInput.trim()) : x)),
     );
     setSoldFormId(null);
     setSoldToInput("");
   }
 
   function clearSold(a: Account) {
-    setAccounts((list) =>
-      list.map((x) => (x.id === a.id ? { ...x, sold: false, soldTo: "" } : x)),
-    );
+    setAccounts((list) => list.map((x) => (x.id === a.id ? unsellAccount(x) : x)));
   }
 
   // Marcar como verificado é só um selo, sem pedir nada: salva pelo mesmo
@@ -852,6 +942,18 @@ export default function App() {
   function setVerified(a: Account, value: boolean) {
     setAccounts((list) =>
       list.map((x) => (x.id === a.id ? { ...x, verified: value } : x)),
+    );
+  }
+
+  // Marcar como minha (uso próprio): a conta vai para a aba "Minhas" e não
+  // vai para "Vendidas" — marcar como minha desfaz a venda. Desmarcar volta
+  // a conta para "Verificadas" ou "Criadas", conforme a verificação.
+  function setMine(a: Account, value: boolean) {
+    setAccounts((list) =>
+      list.map((x) => {
+        if (x.id !== a.id) return x;
+        return value ? takeAccount(x) : untakeAccount(x);
+      }),
     );
   }
 
@@ -1174,7 +1276,26 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Categorias de contas">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.id}
+              onClick={() => setActiveTab(t.id)}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                activeTab === t.id
+                  ? "bg-amber-400 text-zinc-950"
+                  : "border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500"
+              }`}
+            >
+              {t.label} ({tabCounts[t.id]})
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
           <input
             className={inputCls}
             type="search"
@@ -1408,169 +1529,219 @@ export default function App() {
         {filtered.length === 0 ? (
           <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900 p-8 text-center shadow">
             <p className="text-lg font-semibold text-zinc-50">
-              {accounts.length === 0 ? "Nenhuma conta cadastrada ainda." : "Nada encontrado com esses filtros."}
+              {accounts.length === 0
+                ? "Nenhuma conta cadastrada ainda."
+                : tabList.length === 0
+                  ? `Nenhuma conta em ${TABS.find((t) => t.id === activeTab)?.label}.`
+                  : "Nada encontrado com esses filtros."}
             </p>
             <p className="mt-1 text-sm text-zinc-400">
               {accounts.length === 0
                 ? "Clique em Nova conta para adicionar a primeira."
-                : "Tente outra busca ou limpe os filtros."}
+                : tabList.length === 0
+                  ? "As contas aparecem aqui quando entram nesta categoria."
+                  : "Tente outra busca ou limpe os filtros."}
             </p>
           </div>
         ) : (
           <div className="mt-6 space-y-3">
-            {filtered.map((a) => (
-              <article
-                key={a.id}
-                className={`rounded-2xl border p-5 shadow ${
-                  a.pinnedAt ? "border-amber-400/50 bg-zinc-900" : "border-zinc-800 bg-zinc-900"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="break-all text-lg font-bold text-zinc-50">{a.service.trim() || a.login}</h2>
-                    {a.purpose && <p className="text-sm text-zinc-400">{a.purpose}</p>}
+            {filtered.map((a) => {
+              // Só as ações do fluxo travado aparecem: cada aba mostra as
+              // suas — o resto nem existe na tela.
+              const actions = tabActions(accountTab(a));
+              return (
+                <article
+                  key={a.id}
+                  className={`rounded-2xl border p-5 shadow ${
+                    a.pinnedAt ? "border-amber-400/50 bg-zinc-900" : "border-zinc-800 bg-zinc-900"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="break-all text-lg font-bold text-zinc-50">{a.service.trim() || a.login}</h2>
+                      {a.purpose && <p className="text-sm text-zinc-400">{a.purpose}</p>}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      {a.category && (
+                        <span className="rounded-full bg-zinc-800 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-300">
+                          {a.category}
+                        </span>
+                      )}
+                      {a.isSubscription && (
+                        <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-emerald-300">
+                          Assinatura
+                        </span>
+                      )}
+                      {a.sold && (
+                        <span className="rounded-full bg-emerald-500 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
+                          Vendida
+                        </span>
+                      )}
+                      {a.verified && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
+                          <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
+                            <path d="M3 8.5 6.5 12 13 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                          Verificado
+                        </span>
+                      )}
+                      {a.mine && (
+                        <span className="rounded-full bg-sky-400 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
+                          Minha
+                        </span>
+                      )}
+                      {a.pinnedAt !== undefined && (
+                        <span className="rounded-full bg-amber-400 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
+                          📌 Fixada no topo{ranks[a.id] ? ` · #${ranks[a.id]}` : ""}
+                        </span>
+                      )}
+                      {tempMailUrl(a.login) && (
+                        <a
+                          href={tempMailUrl(a.login)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs sm:py-1 font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                        >
+                          Acessar e-mail
+                        </a>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    {a.category && (
-                      <span className="rounded-full bg-zinc-800 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-300">
-                        {a.category}
+
+                  <div className="mt-4 space-y-2 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 text-zinc-400">Login</span>
+                      <span className="flex min-w-0 items-center gap-2 break-all">
+                        <span className="break-all font-medium">{a.login}</span>
+                        <button
+                          type="button"
+                          onClick={() => copyText(`login-${a.id}`, a.login)}
+                          className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
+                        >
+                          {copiedKey === `login-${a.id}` ? "Copiado!" : "Copiar"}
+                        </button>
                       </span>
-                    )}
-                    {a.isSubscription && (
-                      <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-emerald-300">
-                        Assinatura
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 text-zinc-400">Senha</span>
+                      <span className="flex min-w-0 items-center gap-2 break-all">
+                        <span className="font-medium">
+                          {visiblePasswords[a.id] ? a.password : "••••••••"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleVisible(a.id)}
+                          className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
+                        >
+                          {visiblePasswords[a.id] ? "Ocultar" : "Mostrar"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyText(`pass-${a.id}`, a.password)}
+                          className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
+                        >
+                          {copiedKey === `pass-${a.id}` ? "Copiado!" : "Copiar"}
+                        </button>
                       </span>
+                    </div>
+                    {a.url && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Acesso</span>
+                        <a
+                          href={withProtocol(a.url)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded bg-amber-400 px-3 py-1.5 text-xs sm:py-1 font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
+                        >
+                          Acessar
+                        </a>
+                      </div>
                     )}
                     {a.sold && (
-                      <span className="rounded-full bg-emerald-500 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
-                        Vendida
-                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Vendida para</span>
+                        <span className="break-all font-medium">{a.soldTo || "—"}</span>
+                      </div>
                     )}
-                    {a.verified && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
-                        <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
-                          <path d="M3 8.5 6.5 12 13 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                        Verificado
-                      </span>
+                    {a.isSubscription && (
+                      <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm break-words">
+                        <p>
+                          <span className="text-zinc-400">Plano: </span>
+                          <span className="font-medium">{a.plan || "—"}</span>
+                        </p>
+                        <p>
+                          <span className="text-zinc-400">Preço: </span>
+                          <span className="font-medium">
+                            {a.price ? brl(parseFloat(a.price.replace(",", ".")) || 0) : "—"}
+                            {a.price ? (a.cycle === "yearly" ? " / ano" : " / mês") : ""}
+                          </span>
+                        </p>
+                        <p>
+                          <span className="text-zinc-400">Renovação: </span>
+                          <span className="font-medium">{formatDate(a.renewal)}</span>
+                        </p>
+                      </div>
                     )}
-                    {a.pinnedAt !== undefined && (
-                      <span className="rounded-full bg-amber-400 px-2 py-1.5 text-xs sm:py-0.5 font-medium text-zinc-950">
-                        📌 Fixada no topo{ranks[a.id] ? ` · #${ranks[a.id]}` : ""}
-                      </span>
-                    )}
-                    {tempMailUrl(a.login) && (
-                      <a
-                        href={tempMailUrl(a.login)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs sm:py-1 font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
-                      >
-                        Acessar e-mail
-                      </a>
-                    )}
+                    {a.notes && <p className="break-words text-zinc-400">{a.notes}</p>}
                   </div>
-                </div>
 
-                <div className="mt-4 space-y-2 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-zinc-400">Login</span>
-                    <span className="flex min-w-0 items-center gap-2 break-all">
-                      <span className="break-all font-medium">{a.login}</span>
-                      <button
-                        type="button"
-                        onClick={() => copyText(`login-${a.id}`, a.login)}
-                        className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
-                      >
-                        {copiedKey === `login-${a.id}` ? "Copiado!" : "Copiar"}
-                      </button>
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-zinc-400">Senha</span>
-                    <span className="flex min-w-0 items-center gap-2 break-all">
-                      <span className="font-medium">
-                        {visiblePasswords[a.id] ? a.password : "••••••••"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => toggleVisible(a.id)}
-                        className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
-                      >
-                        {visiblePasswords[a.id] ? "Ocultar" : "Mostrar"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copyText(`pass-${a.id}`, a.password)}
-                        className="rounded border border-zinc-700 px-2 py-1.5 text-xs sm:py-0.5 text-zinc-300 transition-colors hover:border-zinc-500"
-                      >
-                        {copiedKey === `pass-${a.id}` ? "Copiado!" : "Copiar"}
-                      </button>
-                    </span>
-                  </div>
-                  {a.url && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">Acesso</span>
-                      <a
-                        href={withProtocol(a.url)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded bg-amber-400 px-3 py-1.5 text-xs sm:py-1 font-semibold text-zinc-950 transition-colors hover:bg-amber-300"
-                      >
-                        Acessar
-                      </a>
-                    </div>
-                  )}
-                  {a.sold && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">Vendida para</span>
-                      <span className="break-all font-medium">{a.soldTo || "—"}</span>
-                    </div>
-                  )}
-                  {a.isSubscription && (
-                    <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 p-3 text-sm break-words">
-                      <p>
-                        <span className="text-zinc-400">Plano: </span>
-                        <span className="font-medium">{a.plan || "—"}</span>
-                      </p>
-                      <p>
-                        <span className="text-zinc-400">Preço: </span>
-                        <span className="font-medium">
-                          {a.price ? brl(parseFloat(a.price.replace(",", ".")) || 0) : "—"}
-                          {a.price ? (a.cycle === "yearly" ? " / ano" : " / mês") : ""}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-zinc-400">Renovação: </span>
-                        <span className="font-medium">{formatDate(a.renewal)}</span>
-                      </p>
-                    </div>
-                  )}
-                  {a.notes && <p className="break-words text-zinc-400">{a.notes}</p>}
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-800 pt-4">
-                  {confirmDeleteId === a.id ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => removeAccount(a.id)}
-                        className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white"
-                      >
-                        Confirmar exclusão
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 transition-colors hover:border-zinc-500"
-                      >
-                        Cancelar
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {a.sold ? (
-                        <>
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-800 pt-4">
+                    {confirmDeleteId === a.id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => removeAccount(a.id)}
+                          className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white"
+                        >
+                          Confirmar exclusão
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 transition-colors hover:border-zinc-500"
+                        >
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {actions.includes("verify") && (
+                          <button
+                            type="button"
+                            onClick={() => setVerified(a, true)}
+                            className="rounded-lg border border-amber-400/60 px-3 py-1.5 text-sm font-semibold text-amber-300 transition-colors hover:border-amber-400"
+                          >
+                            Marcar como verificado
+                          </button>
+                        )}
+                        {actions.includes("sell") && (
+                          <button
+                            type="button"
+                            onClick={() => openSoldForm(a)}
+                            className="rounded-lg border border-emerald-500/60 px-3 py-1.5 text-sm font-semibold text-emerald-300 transition-colors hover:border-emerald-400"
+                          >
+                            Marcar como vendida
+                          </button>
+                        )}
+                        {actions.includes("take") && (
+                          <button
+                            type="button"
+                            onClick={() => setMine(a, true)}
+                            className="rounded-lg border border-sky-400/60 px-3 py-1.5 text-sm font-semibold text-sky-300 transition-colors hover:border-sky-400"
+                          >
+                            Marcar como minha
+                          </button>
+                        )}
+                        {actions.includes("untake") && (
+                          <button
+                            type="button"
+                            onClick={() => setMine(a, false)}
+                            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                          >
+                            Desmarcar como minha
+                          </button>
+                        )}
+                        {actions.includes("editSale") && (
                           <button
                             type="button"
                             onClick={() => openSoldForm(a)}
@@ -1578,6 +1749,8 @@ export default function App() {
                           >
                             Alterar venda
                           </button>
+                        )}
+                        {actions.includes("unsell") && (
                           <button
                             type="button"
                             onClick={() => clearSold(a)}
@@ -1585,97 +1758,72 @@ export default function App() {
                           >
                             Desfazer venda
                           </button>
-                        </>
-                      ) : (
+                        )}
                         <button
                           type="button"
-                          onClick={() => openSoldForm(a)}
-                          className="rounded-lg border border-emerald-500/60 px-3 py-1.5 text-sm font-semibold text-emerald-300 transition-colors hover:border-emerald-400"
+                          onClick={() => togglePin(a)}
+                          className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                            a.pinnedAt
+                              ? "border-amber-400/60 text-amber-300 hover:border-amber-400"
+                              : "border-zinc-700 text-zinc-200 hover:border-zinc-500"
+                          }`}
                         >
-                          Marcar como vendida
+                          {a.pinnedAt ? "Desafixar" : "📌 Fixar no topo"}
                         </button>
-                      )}
-                      {a.verified ? (
                         <button
                           type="button"
-                          onClick={() => setVerified(a, false)}
+                          onClick={() => startEdit(a)}
                           className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
                         >
-                          Desfazer verificação
+                          Editar
                         </button>
-                      ) : (
                         <button
                           type="button"
-                          onClick={() => setVerified(a, true)}
-                          className="rounded-lg border border-amber-400/60 px-3 py-1.5 text-sm font-semibold text-amber-300 transition-colors hover:border-amber-400"
+                          onClick={() => setConfirmDeleteId(a.id)}
+                          className="rounded-lg border border-red-500/40 px-3 py-1.5 text-sm font-semibold text-red-400 transition-colors hover:border-red-400/70"
                         >
-                          Marcar como verificado
+                          Excluir
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => togglePin(a)}
-                        className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors ${
-                          a.pinnedAt
-                            ? "border-amber-400/60 text-amber-300 hover:border-amber-400"
-                            : "border-zinc-700 text-zinc-200 hover:border-zinc-500"
-                        }`}
-                      >
-                        {a.pinnedAt ? "Desafixar" : "📌 Fixar no topo"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => startEdit(a)}
-                        className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
-                      >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(a.id)}
-                        className="rounded-lg border border-red-500/40 px-3 py-1.5 text-sm font-semibold text-red-400 transition-colors hover:border-red-400/70"
-                      >
-                        Excluir
-                      </button>
-                    </>
-                  )}
-                </div>
-                {soldFormId === a.id && (
-                  <div className="mt-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3">
-                    <label className={labelCls} htmlFor={`soldto-${a.id}`}>
-                      WhatsApp de quem comprou
-                    </label>
-                    <input
-                      id={`soldto-${a.id}`}
-                      className={inputCls}
-                      value={soldToInput}
-                      onChange={(e) => setSoldToInput(e.target.value)}
-                      placeholder="Ex.: 77 98118-4371"
-                      inputMode="tel"
-                    />
-                    <div className="mt-2 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => saveSold(a)}
-                        className="rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-400"
-                      >
-                        Salvar venda
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSoldFormId(null);
-                          setSoldToInput("");
-                        }}
-                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-200 transition-colors hover:border-zinc-500"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
+                      </>
+                    )}
                   </div>
-                )}
-              </article>
-            ))}
+                  {soldFormId === a.id && (
+                    <div className="mt-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3">
+                      <label className={labelCls} htmlFor={`soldto-${a.id}`}>
+                        WhatsApp de quem comprou
+                      </label>
+                      <input
+                        id={`soldto-${a.id}`}
+                        className={inputCls}
+                        value={soldToInput}
+                        onChange={(e) => setSoldToInput(e.target.value)}
+                        placeholder="Ex.: 77 98118-4371"
+                        inputMode="tel"
+                      />
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => saveSold(a)}
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-400"
+                        >
+                          Salvar venda
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSoldFormId(null);
+                            setSoldToInput("");
+                          }}
+                          className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-200 transition-colors hover:border-zinc-500"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
 
