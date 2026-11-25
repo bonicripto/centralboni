@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountTab,
+  damageAccount,
   pinnedRanks,
   sellAccount,
   sortAccounts,
   tabActions,
   takeAccount,
   TABS,
+  undamageAccount,
   unsellAccount,
   untakeAccount,
   visibleAccounts,
@@ -15,7 +17,7 @@ import {
 
 function acc(
   id: string,
-  flags: { sold?: boolean; verified?: boolean; mine?: boolean; pinnedAt?: number } = {},
+  flags: { sold?: boolean; verified?: boolean; mine?: boolean; damaged?: boolean; pinnedAt?: number } = {},
 ) {
   return {
     id,
@@ -36,11 +38,18 @@ function acc(
   };
 }
 
-// As cinco abas: as quatro categorias, cada conta em uma só, mais a visão
+// As seis abas: as cinco categorias, cada conta em uma só, mais a visão
 // "Todas" com tudo junto.
 describe("abas de categorias", () => {
-  it("existem as cinco abas, nesta ordem", () => {
-    expect(TABS.map((t) => t.id)).toEqual(["todas", "vendidas", "minhas", "criadas", "verificadas"]);
+  it("existem as seis abas, nesta ordem", () => {
+    expect(TABS.map((t) => t.id)).toEqual([
+      "todas",
+      "vendidas",
+      "minhas",
+      "criadas",
+      "verificadas",
+      "danificados",
+    ]);
   });
 
   it("conta nova, sem marcador, cai em Criadas", () => {
@@ -70,26 +79,41 @@ describe("abas de categorias", () => {
   it("minha vence verificada", () => {
     expect(accountTab(acc("a", { mine: true, verified: true }))).toBe("minhas");
   });
+
+  it("danificado vence tudo: vai para Danificados venha de onde vier", () => {
+    expect(accountTab(acc("a", { damaged: true }))).toBe("danificados");
+    expect(accountTab(acc("a", { damaged: true, verified: true }))).toBe("danificados");
+    expect(accountTab(acc("a", { damaged: true, sold: true, verified: true }))).toBe(
+      "danificados",
+    );
+    expect(accountTab(acc("a", { damaged: true, mine: true, verified: true }))).toBe(
+      "danificados",
+    );
+  });
 });
 
 // Fluxo travado: só as ações da aba aparecem no cartão — o resto nem
 // existe na tela. Em Criadas dá para verificar, vender e pegar para si
 // (os dois atalhos verificam junto); em Verificadas só pegar e vender.
 describe("ações permitidas por aba", () => {
-  it("Criadas: verificar, vender e pegar para mim", () => {
-    expect(tabActions("criadas")).toEqual(["verify", "sell", "take"]);
+  it("Criadas: verificar, vender, pegar para mim e marcar como danificado", () => {
+    expect(tabActions("criadas")).toEqual(["verify", "sell", "take", "damage"]);
   });
 
-  it("Verificadas: só pegar para mim e vender", () => {
-    expect(tabActions("verificadas")).toEqual(["take", "sell"]);
+  it("Verificadas: pegar para mim, vender e marcar como danificado", () => {
+    expect(tabActions("verificadas")).toEqual(["take", "sell", "damage"]);
   });
 
-  it("Minhas: só desmarcar como minha", () => {
-    expect(tabActions("minhas")).toEqual(["untake"]);
+  it("Minhas: desmarcar como minha e marcar como danificado", () => {
+    expect(tabActions("minhas")).toEqual(["untake", "damage"]);
   });
 
-  it("Vendidas: só desfazer venda e alterar venda", () => {
-    expect(tabActions("vendidas")).toEqual(["unsell", "editSale"]);
+  it("Vendidas: desfazer venda, alterar venda e marcar como danificado", () => {
+    expect(tabActions("vendidas")).toEqual(["unsell", "editSale", "damage"]);
+  });
+
+  it("Danificados: só restaurar", () => {
+    expect(tabActions("danificados")).toEqual(["undamage"]);
   });
 });
 
@@ -136,6 +160,26 @@ describe("transições com selo de verificada", () => {
     expect(back.verified).toBe(true);
     expect(accountTab(back)).toBe("verificadas");
   });
+
+  it("marcar como danificado vai para Danificados e preserva os marcadores", () => {
+    const damaged = damageAccount(acc("a", { sold: true, verified: true, soldTo: "x" }));
+    expect(damaged.damaged).toBe(true);
+    expect(damaged.sold).toBe(true);
+    expect(damaged.verified).toBe(true);
+    expect(accountTab(damaged)).toBe("danificados");
+  });
+
+  it("desfazer danificado volta para a aba de onde a conta veio", () => {
+    const damaged = damageAccount(acc("a", { sold: true, verified: true, soldTo: "x" }));
+    const back = undamageAccount(damaged);
+    expect(back.damaged).toBeUndefined();
+    expect(accountTab(back)).toBe("vendidas");
+  });
+
+  it("desfazer danificado de conta minha volta para Minhas", () => {
+    const damaged = damageAccount(acc("a", { mine: true, verified: true }));
+    expect(accountTab(undamageAccount(damaged))).toBe("minhas");
+  });
 });
 describe("fixar por aba", () => {
   it("fixadas da aba ativa ficam no topo da aba", () => {
@@ -160,13 +204,14 @@ describe("fixar por aba", () => {
 });
 
 // Aba "Todas": visão com todas as contas juntas, sem tirar nenhuma da sua
-// categoria — cada conta continua pertencendo a uma só das quatro.
+// categoria — cada conta continua pertencendo a uma só das cinco.
 describe("aba Todas", () => {
   const all = [
     acc("nova"),
     acc("verif", { verified: true }),
     acc("vend", { sold: true }),
     acc("minha", { mine: true }),
+    acc("danif", { damaged: true, verified: true }),
   ];
 
   it("mostra todas as contas, de todas as categorias", () => {
@@ -175,6 +220,7 @@ describe("aba Todas", () => {
       "verif",
       "vend",
       "minha",
+      "danif",
     ]);
   });
 
@@ -204,5 +250,24 @@ describe("aba Todas", () => {
       "a",
       "d",
     ]);
+  });
+});
+
+// Aba "Danificados": recebe conta de qualquer estágio; em "Todas" a conta
+// danificada aparece junto com as outras, sem sair da sua categoria.
+describe("aba Danificados", () => {
+  it("filtra só as danificadas", () => {
+    const all = [
+      acc("a"),
+      acc("b", { verified: true, damaged: true }),
+      acc("c", { sold: true }),
+      acc("d", { mine: true, damaged: true }),
+    ];
+    expect(visibleAccounts("danificados", all).map((a) => a.id)).toEqual(["b", "d"]);
+  });
+
+  it("em Todas, a danificada aparece junto com as outras", () => {
+    const all = [acc("a"), acc("b", { damaged: true })];
+    expect(visibleAccounts("todas", all).map((a) => a.id)).toEqual(["a", "b"]);
   });
 });

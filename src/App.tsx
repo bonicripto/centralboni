@@ -23,6 +23,11 @@ interface Account {
   // Conta de uso próprio do Vítor (aba "Minhas"). Quando marcada, a conta
   // nunca vai para "Vendidas", mesmo que já tenha sido vendida antes.
   mine?: boolean;
+  // Conta danificada (aba "Danificados"): pode vir de qualquer estágio —
+  // Criadas, Verificadas, Minhas ou Vendidas. Marcar como danificado não
+  // apaga os outros marcadores, então desfazer volta a conta para a aba
+  // de onde ela veio.
+  damaged?: boolean;
   // Quando a conta foi fixada no topo (milissegundos). Sem valor = não fixada.
   // Fica dentro do cofre criptografado, então a fixação sincroniza na nuvem
   // junto com as contas e vale em qualquer navegador com a mesma senha mestra.
@@ -136,13 +141,13 @@ export function pinnedRanks(list: Account[]): Record<string, number> {
   return ranks;
 }
 
-// As quatro abas de categorias do cofre — cada uma é como um banco separado:
+// As cinco abas de categorias do cofre — cada uma é como um banco separado:
 // uma conta só aparece em uma aba por vez, nunca misturada com as outras.
-// A quinta aba, "Todas", é só uma visão: mostra todas as contas juntas, sem
+// A sexta aba, "Todas", é só uma visão: mostra todas as contas juntas, sem
 // tirar nenhuma da sua categoria.
-export type AccountTab = "minhas" | "criadas" | "verificadas" | "vendidas";
+export type AccountTab = "minhas" | "criadas" | "verificadas" | "vendidas" | "danificados";
 
-// Aba da interface: uma das quatro categorias ou a visão "Todas".
+// Aba da interface: uma das cinco categorias ou a visão "Todas".
 export type TabId = AccountTab | "todas";
 
 export const TABS: { id: TabId; label: string }[] = [
@@ -151,6 +156,7 @@ export const TABS: { id: TabId; label: string }[] = [
   { id: "minhas", label: "Minhas" },
   { id: "criadas", label: "Criadas" },
   { id: "verificadas", label: "Verificadas" },
+  { id: "danificados", label: "Danificados" },
 ];
 
 // Contas visíveis numa aba: "Todas" mostra tudo; as outras filtram pela
@@ -162,12 +168,16 @@ export function visibleAccounts(tab: TabId, accounts: Account[]): Account[] {
   return accounts.filter((a) => accountTab(a) === tab);
 }
 
-// Ciclo de vida da conta: uso próprio vence a venda (marcada como minha, ela
-// não vai para "Vendidas"); vendida vence a verificação; verificada vence a
-// criação. Conta nova, sem nenhum marcador, cai em "Criadas". Uma conta
-// vendida sempre carrega o selo de verificada junto (a venda verifica —
-// não existe venda sem verificação), então "vendidas" implica verificada.
+// Ciclo de vida da conta: danificado vence tudo — uma conta marcada como
+// danificada vai para "Danificados" venha de onde vier (Criadas,
+// Verificadas, Minhas ou Vendidas); uso próprio vence a venda (marcada
+// como minha, ela não vai para "Vendidas"); vendida vence a verificação;
+// verificada vence a criação. Conta nova, sem nenhum marcador, cai em
+// "Criadas". Uma conta vendida sempre carrega o selo de verificada junto
+// (a venda verifica — não existe venda sem verificação), então
+// "vendidas" implica verificada.
 export function accountTab(a: Account): AccountTab {
+  if (a.damaged) return "danificados";
   if (a.mine) return "minhas";
   if (a.sold) return "vendidas";
   if (a.verified) return "verificadas";
@@ -180,18 +190,31 @@ export function accountTab(a: Account): AccountTab {
 // minha sem verificação). A verificação é só de ida: não há como
 // desverificar; voltar só acontece desfazendo a última decisão (desmarcar
 // como minha / desfazer venda), e a conta volta para Verificadas.
-export type AccountAction = "verify" | "sell" | "take" | "untake" | "unsell" | "editSale";
+// Danificado é a exceção que sai do fluxo: em qualquer estágio, em
+// qualquer aba, a conta pode ser marcada como danificada e vai para
+// "Danificados". Desfazer volta a conta para a aba de onde ela veio.
+export type AccountAction =
+  | "verify"
+  | "sell"
+  | "take"
+  | "untake"
+  | "unsell"
+  | "editSale"
+  | "damage"
+  | "undamage";
 
 export function tabActions(tab: AccountTab): AccountAction[] {
   switch (tab) {
     case "criadas":
-      return ["verify", "sell", "take"];
+      return ["verify", "sell", "take", "damage"];
     case "verificadas":
-      return ["take", "sell"];
+      return ["take", "sell", "damage"];
     case "minhas":
-      return ["untake"];
+      return ["untake", "damage"];
     case "vendidas":
-      return ["unsell", "editSale"];
+      return ["unsell", "editSale", "damage"];
+    case "danificados":
+      return ["undamage"];
   }
 }
 
@@ -218,6 +241,20 @@ export function untakeAccount(a: Account): Account {
 // Desfazer venda: volta para "Verificadas" (a verificação continua).
 export function unsellAccount(a: Account): Account {
   return { ...a, sold: false, soldTo: "" };
+}
+
+// Marcar como danificado: vai para "Danificados" venha de onde vier.
+// Não apaga nenhum outro marcador (minha, vendida, verificada), então
+// desfazer volta a conta para a aba de onde ela veio.
+export function damageAccount(a: Account): Account {
+  return { ...a, damaged: true };
+}
+
+// Desfazer danificado: tira o marcador e a conta volta para a aba de
+// onde ela veio, conforme os marcadores que foram preservados.
+export function undamageAccount(a: Account): Account {
+  const { damaged: _removed, ...rest } = a;
+  return rest;
 }
 
 /* ---------- criptografia do cofre (só o cofre criptografado vai para a nuvem) ---------- */
@@ -811,7 +848,7 @@ export default function App() {
   const verifiedCount = useMemo(() => accounts.filter((a) => a.verified).length, [accounts]);
 
   const tabCounts = useMemo(() => {
-    const counts: Record<TabId, number> = { minhas: 0, criadas: 0, verificadas: 0, vendidas: 0, todas: 0 };
+    const counts: Record<TabId, number> = { minhas: 0, criadas: 0, verificadas: 0, vendidas: 0, danificados: 0, todas: 0 };
     accounts.forEach((a) => {
       counts[accountTab(a)] += 1;
     });
@@ -971,6 +1008,18 @@ export default function App() {
       list.map((x) => {
         if (x.id !== a.id) return x;
         return value ? takeAccount(x) : untakeAccount(x);
+      }),
+    );
+  }
+
+  // Marcar como danificado: a conta vai para "Danificados" venha de onde
+  // vier. Desfazer volta a conta para a aba de onde ela veio, porque os
+  // outros marcadores são preservados.
+  function setDamaged(a: Account, value: boolean) {
+    setAccounts((list) =>
+      list.map((x) => {
+        if (x.id !== a.id) return x;
+        return value ? damageAccount(x) : undamageAccount(x);
       }),
     );
   }
@@ -1775,6 +1824,24 @@ export default function App() {
                             className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
                           >
                             Desfazer venda
+                          </button>
+                        )}
+                        {actions.includes("damage") && (
+                          <button
+                            type="button"
+                            onClick={() => setDamaged(a, true)}
+                            className="rounded-lg border border-red-500/60 px-3 py-1.5 text-sm font-semibold text-red-300 transition-colors hover:border-red-400"
+                          >
+                            Marcar como danificado
+                          </button>
+                        )}
+                        {actions.includes("undamage") && (
+                          <button
+                            type="button"
+                            onClick={() => setDamaged(a, false)}
+                            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-semibold text-zinc-200 transition-colors hover:border-zinc-500"
+                          >
+                            Restaurar
                           </button>
                         )}
                         <button
