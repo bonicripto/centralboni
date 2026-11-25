@@ -9,6 +9,7 @@ import {
   tabActions,
   takeAccount,
   TABS,
+  transferMessage,
   undamageAccount,
   unsellAccount,
   untakeAccount,
@@ -17,7 +18,14 @@ import {
 
 function acc(
   id: string,
-  flags: { sold?: boolean; verified?: boolean; mine?: boolean; damaged?: boolean; pinnedAt?: number } = {},
+  flags: {
+    sold?: boolean;
+    verified?: boolean;
+    mine?: boolean;
+    damaged?: boolean;
+    pinnedAt?: number;
+    login?: string;
+  } = {},
 ) {
   return {
     id,
@@ -269,5 +277,40 @@ describe("aba Danificados", () => {
   it("em Todas, a danificada aparece junto com as outras", () => {
     const all = [acc("a"), acc("b", { damaged: true })];
     expect(visibleAccounts("todas", all).map((a) => a.id)).toEqual(["a", "b"]);
+  });
+});
+
+// Mensagem padrão de transferência: o botão "Copiar mensagem" copia este
+// texto, pronto para colar no chat de quem comprou a conta — só o e-mail
+// (login) e o link da caixa de entrada variam.
+describe("mensagem de transferência", () => {
+  it("monta o modelo exato do Vítor com o e-mail e o link da conta", () => {
+    expect(transferMessage(acc("a", { login: "conta123@tuan89.site" }))).toBe(
+      [
+        "*1- Entre na* http://muse.ai",
+        "",
+        "*2- Seu email pra acessar a Muse:*",
+        "conta123@tuan89.site",
+        "",
+        "*3- Quando pedir o código de 6 dígitos você vai entrar em* https://tuan89.site/?email=conta123%40tuan89.site",
+        "",
+        "*4- Copiar o código gerado e colar na página da Muse*",
+        "",
+        "*5- Seja Feliz!*",
+      ].join("\n"),
+    );
+  });
+
+  it("também gera o link para e-mail @shoptoolgiare.com", () => {
+    const msg = transferMessage(acc("a", { login: "conta9@shoptoolgiare.com" }));
+    expect(msg).toContain("conta9@shoptoolgiare.com");
+    expect(msg).toContain("https://tuan89.site/?email=conta9%40shoptoolgiare.com");
+  });
+
+  it("conta sem caixa tuan89/shoptoolgiare sai sem o link no passo 3", () => {
+    const msg = transferMessage(acc("a", { login: "alguem@gmail.com" }));
+    expect(msg).toContain("alguem@gmail.com");
+    expect(msg).not.toContain("tuan89.site");
+    expect(msg).toContain("*3- Quando pedir o código de 6 dígitos você vai entrar em*");
   });
 });

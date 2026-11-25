@@ -109,6 +109,30 @@ function tempMailUrl(login: string): string {
   return `https://tuan89.site/?email=${encodeURIComponent(email)}`;
 }
 
+// Mensagem padrão de transferência da conta (modelo do Vítor, 2026-11-25):
+// só o e-mail (login) e o link da caixa de entrada variam por conta. O
+// botão "Copiar mensagem" copia exatamente este texto, pronto para colar
+// no chat de quem comprou a conta. Conta sem caixa tuan89/shoptoolgiare
+// não tem link — o passo 3 sai sem ele.
+export function transferMessage(a: Account): string {
+  const inbox = tempMailUrl(a.login);
+  const step3 = inbox
+    ? `*3- Quando pedir o código de 6 dígitos você vai entrar em* ${inbox}`
+    : "*3- Quando pedir o código de 6 dígitos você vai entrar em*";
+  return [
+    "*1- Entre na* http://muse.ai",
+    "",
+    "*2- Seu email pra acessar a Muse:*",
+    a.login,
+    "",
+    step3,
+    "",
+    "*4- Copiar o código gerado e colar na página da Muse*",
+    "",
+    "*5- Seja Feliz!*",
+  ].join("\n");
+}
+
 function formatDate(iso: string): string {
   if (!iso) return "—";
   const parts = iso.split("-");
@@ -1868,6 +1892,13 @@ export default function App() {
                           className="rounded-lg border border-red-500/40 px-3 py-1.5 text-sm font-semibold text-red-400 transition-colors hover:border-red-400/70"
                         >
                           Excluir
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyText(`msg-${a.id}`, transferMessage(a))}
+                          className="rounded-lg border border-emerald-500/60 px-3 py-1.5 text-sm font-semibold text-emerald-300 transition-colors hover:border-emerald-400"
+                        >
+                          {copiedKey === `msg-${a.id}` ? "Copiado!" : "📋 Copiar mensagem"}
                         </button>
                       </>
                     )}
