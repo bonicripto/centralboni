@@ -136,16 +136,31 @@ export function pinnedRanks(list: Account[]): Record<string, number> {
   return ranks;
 }
 
-// As quatro abas do cofre — cada uma é como um banco separado: uma conta só
-// aparece em uma aba por vez, nunca misturada com as outras.
+// As quatro abas de categorias do cofre — cada uma é como um banco separado:
+// uma conta só aparece em uma aba por vez, nunca misturada com as outras.
+// A quinta aba, "Todas", é só uma visão: mostra todas as contas juntas, sem
+// tirar nenhuma da sua categoria.
 export type AccountTab = "minhas" | "criadas" | "verificadas" | "vendidas";
 
-export const TABS: { id: AccountTab; label: string }[] = [
+// Aba da interface: uma das quatro categorias ou a visão "Todas".
+export type TabId = AccountTab | "todas";
+
+export const TABS: { id: TabId; label: string }[] = [
+  { id: "todas", label: "Todas" },
   { id: "vendidas", label: "Vendidas" },
   { id: "minhas", label: "Minhas" },
   { id: "criadas", label: "Criadas" },
   { id: "verificadas", label: "Verificadas" },
 ];
+
+// Contas visíveis numa aba: "Todas" mostra tudo; as outras filtram pela
+// categoria da conta. As ações do cartão seguem a categoria da conta
+// (tabActions), não a aba ativa — em "Todas" cada conta mostra as ações
+// da sua própria categoria.
+export function visibleAccounts(tab: TabId, accounts: Account[]): Account[] {
+  if (tab === "todas") return accounts;
+  return accounts.filter((a) => accountTab(a) === tab);
+}
 
 // Ciclo de vida da conta: uso próprio vence a venda (marcada como minha, ela
 // não vai para "Vendidas"); vendida vence a verificação; verificada vence a
@@ -426,7 +441,7 @@ export default function App() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [onlySubs, setOnlySubs] = useState(false);
   // Aba inicial: "Verificadas" (decisão do Vítor, 24/11).
-  const [activeTab, setActiveTab] = useState<AccountTab>("verificadas");
+  const [activeTab, setActiveTab] = useState<TabId>("verificadas");
 
   useEffect(() => {
     document.title = "Minhas Contas";
@@ -796,16 +811,17 @@ export default function App() {
   const verifiedCount = useMemo(() => accounts.filter((a) => a.verified).length, [accounts]);
 
   const tabCounts = useMemo(() => {
-    const counts: Record<AccountTab, number> = { minhas: 0, criadas: 0, verificadas: 0, vendidas: 0 };
+    const counts: Record<TabId, number> = { minhas: 0, criadas: 0, verificadas: 0, vendidas: 0, todas: 0 };
     accounts.forEach((a) => {
       counts[accountTab(a)] += 1;
     });
+    counts.todas = accounts.length;
     return counts;
   }, [accounts]);
 
   // Contas da aba ativa, antes da busca e dos outros filtros.
   const tabList = useMemo(
-    () => accounts.filter((a) => accountTab(a) === activeTab),
+    () => visibleAccounts(activeTab, accounts),
     [accounts, activeTab],
   );
 
@@ -823,12 +839,14 @@ export default function App() {
       );
     });
     // Fixadas no topo primeiro, na ordem da fixação; as demais como antes.
-    // A fixação vale dentro da aba: só as contas da aba ativa entram aqui.
+    // A fixação vale dentro da aba ativa — em "Todas", as fixadas de todas
+    // as categorias sobem juntas.
     return sortAccounts(list);
   }, [tabList, search, categoryFilter, onlySubs]);
 
   // Posição de cada conta fixada (1 = topo), calculada dentro da aba ativa,
-  // para mostrar no selo da conta. Fixados de outras abas não entram.
+  // para mostrar no selo da conta. Fixados de outras abas não entram —
+  // em "Todas", entram os fixados de todas as categorias.
   const ranks = useMemo(() => pinnedRanks(filtered), [filtered]);
 
   function set(field: keyof FormState, value: string | boolean) {

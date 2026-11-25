@@ -10,6 +10,7 @@ import {
   TABS,
   unsellAccount,
   untakeAccount,
+  visibleAccounts,
 } from "@/App";
 
 function acc(
@@ -35,10 +36,11 @@ function acc(
   };
 }
 
-// As quatro abas: cada conta aparece em uma só, nunca misturada.
+// As cinco abas: as quatro categorias, cada conta em uma só, mais a visão
+// "Todas" com tudo junto.
 describe("abas de categorias", () => {
-  it("existem as quatro abas, nesta ordem", () => {
-    expect(TABS.map((t) => t.id)).toEqual(["vendidas", "minhas", "criadas", "verificadas"]);
+  it("existem as cinco abas, nesta ordem", () => {
+    expect(TABS.map((t) => t.id)).toEqual(["todas", "vendidas", "minhas", "criadas", "verificadas"]);
   });
 
   it("conta nova, sem marcador, cai em Criadas", () => {
@@ -154,5 +156,53 @@ describe("fixar por aba", () => {
     ];
     const tab = all.filter((a) => accountTab(a) === "verificadas");
     expect(pinnedRanks(tab)).toEqual({ b: 1, c: 2 });
+  });
+});
+
+// Aba "Todas": visão com todas as contas juntas, sem tirar nenhuma da sua
+// categoria — cada conta continua pertencendo a uma só das quatro.
+describe("aba Todas", () => {
+  const all = [
+    acc("nova"),
+    acc("verif", { verified: true }),
+    acc("vend", { sold: true }),
+    acc("minha", { mine: true }),
+  ];
+
+  it("mostra todas as contas, de todas as categorias", () => {
+    expect(visibleAccounts("todas", all).map((a) => a.id)).toEqual([
+      "nova",
+      "verif",
+      "vend",
+      "minha",
+    ]);
+  });
+
+  it("nenhuma conta pertence a 'Todas' como categoria", () => {
+    all.forEach((a) => {
+      expect(accountTab(a)).not.toBe("todas");
+    });
+  });
+
+  it("as outras abas continuam filtrando pela categoria", () => {
+    expect(visibleAccounts("verificadas", all).map((a) => a.id)).toEqual(["verif"]);
+    expect(visibleAccounts("vendidas", all).map((a) => a.id)).toEqual(["vend"]);
+    expect(visibleAccounts("minhas", all).map((a) => a.id)).toEqual(["minha"]);
+    expect(visibleAccounts("criadas", all).map((a) => a.id)).toEqual(["nova"]);
+  });
+
+  it("em Todas, as fixadas de categorias diferentes sobem juntas", () => {
+    const pinned = [
+      acc("a"),
+      acc("b", { verified: true, pinnedAt: 100 }),
+      acc("c", { sold: true, pinnedAt: 50 }),
+      acc("d", { mine: true }),
+    ];
+    expect(sortAccounts(visibleAccounts("todas", pinned)).map((a) => a.id)).toEqual([
+      "c",
+      "b",
+      "a",
+      "d",
+    ]);
   });
 });
