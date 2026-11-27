@@ -545,18 +545,33 @@ export default function App() {
       });
   }, [accounts, phase]);
 
-  // Bloqueia sozinho após 5 minutos sem uso (clique, tecla ou toque).
+  // Bloqueia sozinho após 5 minutos sem uso.
+  // Uso é qualquer interação real: clique, tecla, toque, rolagem e movimento
+  // do mouse. Antes só clique/tecla/toque contavam — bastava ficar 5 min
+  // lendo e rolando a lista que o cofre trancava "do nada" e as listas
+  // sumiam da tela. Aos 4m30s aparece um aviso com 30 s para continuar.
+  const [lockWarning, setLockWarning] = useState(false);
   useEffect(() => {
     if (phase !== "open") return;
     let timer = window.setTimeout(() => lock(), 5 * 60 * 1000);
+    let warnTimer = window.setTimeout(() => setLockWarning(true), 4 * 60 * 1000 + 30 * 1000);
+    let lastReset = 0;
     const reset = () => {
+      // mousemove dispara sem parar: rearma no máximo 1× a cada 5 s.
+      const now = Date.now();
+      if (now - lastReset < 5000) return;
+      lastReset = now;
       window.clearTimeout(timer);
+      window.clearTimeout(warnTimer);
+      setLockWarning(false);
       timer = window.setTimeout(() => lock(), 5 * 60 * 1000);
+      warnTimer = window.setTimeout(() => setLockWarning(true), 4 * 60 * 1000 + 30 * 1000);
     };
-    const events = ["mousedown", "keydown", "touchstart"];
-    events.forEach((ev) => window.addEventListener(ev, reset));
+    const events = ["mousedown", "keydown", "touchstart", "wheel", "scroll", "mousemove"];
+    events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(warnTimer);
       events.forEach((ev) => window.removeEventListener(ev, reset));
     };
   }, [phase]);
@@ -1304,6 +1319,18 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+      {lockWarning && (
+        <div className="sticky top-0 z-50 border-b border-amber-400/40 bg-amber-400 px-4 py-3 text-center text-sm font-semibold text-zinc-950">
+          O cofre vai trancar em 30 segundos por inatividade.
+          <button
+            type="button"
+            onClick={() => setLockWarning(false)}
+            className="ml-3 rounded-lg bg-zinc-950 px-3 py-1 text-xs font-bold text-amber-300"
+          >
+            Continuar aqui
+          </button>
+        </div>
+      )}
       <header className="border-b border-amber-400/20 bg-zinc-950 text-zinc-100">
         <div className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
