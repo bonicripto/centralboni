@@ -62,11 +62,14 @@ const LEGACY_KEY = "minhas-contas-v1";
 const VAULT_META_KEY = "minhas-contas-v1-meta";
 
 // Nuvem (Supabase): o cofre criptografado é guardado aqui, identificado por um
-// ID derivado da senha mestra. A chave pública (anon) vai embutida no JS do site
-// por desenho — ela só permite ler e gravar cofres criptografados. O servidor
-// nunca vê a senha mestra nem as contas.
-const SUPABASE_URL = "https://rtuaaopxkuwdxonxmwpt.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ0dWFhb3B4a3V3ZHhvbnhtd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1MDk0NDEsImV4cCI6MjExMDA4NTQ0MX0.ISjnVXsAZzmch019pjPLEcUPcgRF9ff7JA3hiUmDB5M";
+// ID derivado da senha mestra. A chave pública (anon/publishable) vai embutida
+// no JS do site por desenho — ela só permite ler e gravar cofres criptografados.
+// O servidor nunca vê a senha mestra nem as contas.
+// Configuração por ambiente (ver .env.example; nunca commitar valores reais):
+//   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
+// Sem elas, o app segue só com o cofre local (modo offline).
+const SUPABASE_URL = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
+const SUPABASE_ANON_KEY = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
 const VAULT_ID_SALT = "centralboni-vault-id-v1";
 
 const SUGGESTED_CATEGORIES = ["Streaming", "E-mail", "Trabalho", "Finanças", "Assinatura", "Outros"];
@@ -371,6 +374,7 @@ interface RemoteVault {
 }
 
 async function fetchRemoteVault(vaultId: string): Promise<RemoteVault | null> {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
   const res = await fetch(
     `${SUPABASE_URL}/rest/v1/vaults?vault_id=eq.${encodeURIComponent(vaultId)}&select=blob,updated_at`,
     {
@@ -386,6 +390,7 @@ async function fetchRemoteVault(vaultId: string): Promise<RemoteVault | null> {
 }
 
 async function pushRemoteVault(vaultId: string, vault: VaultFile, updatedAt: number): Promise<boolean> {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return false;
   try {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/vaults`, {
       method: "POST",
