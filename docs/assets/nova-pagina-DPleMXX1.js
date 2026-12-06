@@ -1,1 +1,0 @@
-import{t as e}from"./index-D95HMINo.js";var t=e();function n(){return(0,t.jsx)(`div`,{className:`min-h-screen bg-background`})}export{n as component};
