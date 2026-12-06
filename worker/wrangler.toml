@@ -1,0 +1,6 @@
+# Centralboni — API do cofre (Cloudflare Worker + Neon)
+# Deploy: wrangler deploy  (ver README.md — o segredo DATABASE_URL é
+# configurado no navegador, nunca neste arquivo)
+name = "centralboni-vault"
+main = "src/index.ts"
+compatibility_date = "2026-12-06"

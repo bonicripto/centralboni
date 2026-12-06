@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
+import { fetchRemoteVault, pushRemoteVault, type RemoteVault, type VaultFile } from "./vaultApi";
+
 type Cycle = "monthly" | "yearly";
 
 interface Account {
@@ -49,27 +51,16 @@ interface FormState {
   renewal: string;
 }
 
-interface VaultFile {
-  salt: string;
-  iv: string;
-  ct: string;
-}
-
 type Phase = "loading" | "setup" | "locked" | "open";
 
 const VAULT_KEY = "minhas-contas-v1-vault";
 const LEGACY_KEY = "minhas-contas-v1";
 const VAULT_META_KEY = "minhas-contas-v1-meta";
 
-// Nuvem (Supabase): o cofre criptografado é guardado aqui, identificado por um
-// ID derivado da senha mestra. A chave pública (anon/publishable) vai embutida
-// no JS do site por desenho — ela só permite ler e gravar cofres criptografados.
-// O servidor nunca vê a senha mestra nem as contas.
-// Configuração por ambiente (ver .env.example; nunca commitar valores reais):
-//   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
-// Sem elas, o app segue só com o cofre local (modo offline).
-const SUPABASE_URL = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
-const SUPABASE_ANON_KEY = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
+// Nuvem (Neon via Cloudflare Worker, ver src/vaultApi.ts): o cofre
+// criptografado é guardado lá, identificado por um ID derivado da senha
+// mestra. A descriptografia continua só no navegador; o servidor nunca vê
+// a senha mestra nem as contas.
 const VAULT_ID_SALT = "centralboni-vault-id-v1";
 
 const SUGGESTED_CATEGORIES = ["Streaming", "E-mail", "Trabalho", "Finanças", "Assinatura", "Outros"];
@@ -366,46 +357,6 @@ async function vaultIdFor(password: string): Promise<string> {
     256,
   );
   return bufToHex(new Uint8Array(bits));
-}
-
-interface RemoteVault {
-  blob: VaultFile;
-  updated_at: number;
-}
-
-async function fetchRemoteVault(vaultId: string): Promise<RemoteVault | null> {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
-  const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/vaults?vault_id=eq.${encodeURIComponent(vaultId)}&select=blob,updated_at`,
-    {
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      },
-    },
-  );
-  if (!res.ok) return null;
-  const rows = (await res.json()) as RemoteVault[];
-  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-}
-
-async function pushRemoteVault(vaultId: string, vault: VaultFile, updatedAt: number): Promise<boolean> {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return false;
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/vaults`, {
-      method: "POST",
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates,return=minimal",
-      },
-      body: JSON.stringify({ vault_id: vaultId, blob: vault, updated_at: updatedAt }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 function writeMeta(updatedAt: number) {
